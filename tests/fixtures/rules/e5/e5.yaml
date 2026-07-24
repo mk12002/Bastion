@@ -1,0 +1,66 @@
+# E5 — impersonation. Two shapes: unrestricted (reaches cluster-admin, because
+# system:masters is a group), and narrowed by resourceNames.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gateway
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: auth-proxy
+  namespace: gateway
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: scoped-proxy
+  namespace: gateway
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: impersonator
+rules:
+  - apiGroups: [""]
+    resources: ["users", "groups", "serviceaccounts"]
+    verbs: ["impersonate"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: auth-proxy-impersonates-anyone
+subjects:
+  - kind: ServiceAccount
+    name: auth-proxy
+    namespace: gateway
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: impersonator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: scoped-impersonator
+rules:
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    resourceNames: ["system:serviceaccount:gateway:auth-proxy"]
+    verbs: ["impersonate"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: scoped-proxy-impersonates-one-account
+subjects:
+  - kind: ServiceAccount
+    name: scoped-proxy
+    namespace: gateway
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: scoped-impersonator

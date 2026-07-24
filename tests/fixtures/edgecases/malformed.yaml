@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: broken
+   namespace: tenancy
+  labels:
+ - this is not valid yaml

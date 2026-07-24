@@ -1,0 +1,74 @@
+# E6 — binding creation and the escalate verb.
+#
+# `tenant-operator` can create ClusterRoleBindings but has no escalate verb, so
+# Kubernetes' privilege-escalation prevention still applies and Bastion reports
+# MEDIUM confidence with the caveat spelled out.
+#
+# `platform-operator` also holds escalate, which switches that check off, so the
+# same rule fires at HIGH confidence.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: operators
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tenant-operator
+  namespace: operators
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: platform-operator
+  namespace: operators
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: binding-creator
+rules:
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterrolebindings"]
+    verbs: ["create", "get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tenant-operator-creates-bindings
+subjects:
+  - kind: ServiceAccount
+    name: tenant-operator
+    namespace: operators
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: binding-creator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: binding-creator-with-escalate
+rules:
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterrolebindings"]
+    verbs: ["create"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    verbs: ["escalate", "bind"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: platform-operator-escalates
+subjects:
+  - kind: ServiceAccount
+    name: platform-operator
+    namespace: operators
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: binding-creator-with-escalate

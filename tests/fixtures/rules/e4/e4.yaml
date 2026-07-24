@@ -1,0 +1,100 @@
+# E4 — secret read, in three scopes, so the rule's narrowing behaviour is
+# exercised: cluster-wide unnarrowed (a critical terminal), namespaced
+# unnarrowed, and narrowed by resourceNames (which genuinely limits it).
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vault-users
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: broad-reader
+  namespace: vault-users
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: namespace-reader
+  namespace: vault-users
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: narrow-reader
+  namespace: vault-users
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: all-secrets
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: broad-reader-everywhere
+subjects:
+  - kind: ServiceAccount
+    name: broad-reader
+    namespace: vault-users
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: all-secrets
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: namespace-reader-here-only
+  namespace: vault-users
+subjects:
+  - kind: ServiceAccount
+    name: namespace-reader
+    namespace: vault-users
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: all-secrets
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: one-secret-only
+  namespace: vault-users
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: ["reporting-db-credentials"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: narrow-reader-one-secret
+  namespace: vault-users
+subjects:
+  - kind: ServiceAccount
+    name: narrow-reader
+    namespace: vault-users
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: one-secret-only
+---
+# A ServiceAccount-token Secret, carrying no data at all. Its type and
+# annotation are what make it interesting: reading it is being that account.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: legacy-token
+  namespace: vault-users
+  annotations:
+    kubernetes.io/service-account.name: narrow-reader
+type: kubernetes.io/service-account-token

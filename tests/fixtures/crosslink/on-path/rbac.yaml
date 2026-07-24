@@ -1,0 +1,52 @@
+# The only difference between the on-path and off-path fixtures: this file.
+# It puts the node-exporter ServiceAccount on a chain to cluster-wide secrets.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: metrics-admin
+  namespace: telemetry
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: pod-creator-anywhere
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create", "get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: node-exporter-creates-pods
+subjects:
+  - kind: ServiceAccount
+    name: node-exporter
+    namespace: telemetry
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: pod-creator-anywhere
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: metrics-secret-reader
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: metrics-admin-reads-secrets
+subjects:
+  - kind: ServiceAccount
+    name: metrics-admin
+    namespace: telemetry
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: metrics-secret-reader

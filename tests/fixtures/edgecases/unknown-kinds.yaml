@@ -1,0 +1,36 @@
+# CRDs and kinds Bastion does not model. These must be counted and skipped
+# without error, never guessed at.
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: api-tls
+  namespace: tenancy
+spec:
+  secretName: api-tls
+  dnsNames:
+    - api.example.invalid
+  issuerRef:
+    name: internal-ca
+    kind: ClusterIssuer
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: api-metrics
+  namespace: tenancy
+spec:
+  selector:
+    matchLabels:
+      app: api
+  endpoints:
+    - port: metrics
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-settings
+  namespace: tenancy
+data:
+  log_level: info
+  region: eu-west-1

@@ -1,0 +1,117 @@
+# N1, N2, N3.
+#
+# `open` has workloads and no NetworkPolicy at all          -> N1
+# `porous` has a policy whose ingress admits everything     -> N2
+# `porous` workloads have no egress restriction             -> N3
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: open
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: porous
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: storefront
+  namespace: open
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: storefront
+  namespace: open
+  labels:
+    app: storefront
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: storefront
+  template:
+    metadata:
+      labels:
+        app: storefront
+    spec:
+      serviceAccountName: storefront
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: storefront
+          image: registry.example.invalid/storefront:5.0.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "300m"
+              memory: "256Mi"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: search
+  namespace: porous
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: search
+  namespace: porous
+  labels:
+    app: search
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: search
+  template:
+    metadata:
+      labels:
+        app: search
+    spec:
+      serviceAccountName: search
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: search
+          image: registry.example.invalid/search:2.3.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "300m"
+              memory: "512Mi"
+---
+# The policy exists, which looks like isolation. The empty `from` clause means
+# it admits every pod in the cluster.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: search-allow-all
+  namespace: porous
+spec:
+  podSelector:
+    matchLabels:
+      app: search
+  policyTypes:
+    - Ingress
+  ingress:
+    - {}

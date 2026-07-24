@@ -1,0 +1,50 @@
+# Hop 2. A ClusterRole bound cluster-wide by a ClusterRoleBinding.
+# deployer lives in `build` alongside ci-runner, and can read every Secret in
+# the cluster. Neither grant is alarming on its own. Together they are a path.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: secret-reader
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: deployer-reads-all-secrets
+subjects:
+  - kind: ServiceAccount
+    name: deployer
+    namespace: build
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: secret-reader
+---
+# A ClusterRole bound by a *namespaced* RoleBinding: the rules apply in `prod`
+# only. This shape exists in the fixture so the parser's scoping is exercised
+# in both directions.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: configmap-reader
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: payments-reads-configmaps
+  namespace: prod
+subjects:
+  - kind: ServiceAccount
+    name: payments
+    namespace: prod
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: configmap-reader

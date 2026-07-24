@@ -1,0 +1,314 @@
+# P1-P8, one workload per failure mode. Every one of these is a real,
+# deployable manifest and none of them does anything: they are misconfigured
+# declarations, not payloads.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: legacy
+---
+# P1 — privileged. Also contributes the REACHES_NODE edge.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: p1-privileged
+  namespace: legacy
+  labels:
+    app: p1
+spec:
+  serviceAccountName: legacy-agent
+  containers:
+    - name: agent
+      image: registry.example.invalid/node-agent:0.9.0
+      securityContext:
+        privileged: true
+      resources:
+        limits:
+          cpu: "500m"
+          memory: "512Mi"
+---
+# P2 — host namespaces.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: p2-host-namespaces
+  namespace: legacy
+  labels:
+    app: p2
+spec:
+  selector:
+    matchLabels:
+      app: p2
+  template:
+    metadata:
+      labels:
+        app: p2
+    spec:
+      serviceAccountName: legacy-agent
+      hostPID: true
+      hostIPC: true
+      hostNetwork: true
+      containers:
+        - name: probe
+          image: registry.example.invalid/probe:1.1.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "100m"
+              memory: "128Mi"
+---
+# P3 — hostPath onto a container runtime socket, the classic node-reach mount.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: p3-hostpath
+  namespace: legacy
+  labels:
+    app: p3
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: p3
+  template:
+    metadata:
+      labels:
+        app: p3
+    spec:
+      serviceAccountName: legacy-agent
+      containers:
+        - name: collector
+          image: registry.example.invalid/collector:2.0.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "100m"
+              memory: "128Mi"
+          volumeMounts:
+            - name: runtime-socket
+              mountPath: /var/run/docker.sock
+      volumes:
+        - name: runtime-socket
+          hostPath:
+            path: /var/run/docker.sock
+            type: Socket
+---
+# P4 — privilege escalation permitted and no non-root guarantee.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: p4-escalation
+  namespace: legacy
+  labels:
+    app: p4
+spec:
+  serviceName: p4
+  selector:
+    matchLabels:
+      app: p4
+  template:
+    metadata:
+      labels:
+        app: p4
+    spec:
+      serviceAccountName: legacy-agent
+      containers:
+        - name: worker
+          image: registry.example.invalid/worker:1.0.0
+          securityContext:
+            allowPrivilegeEscalation: true
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "200m"
+              memory: "256Mi"
+---
+# P5 — dangerous added capabilities.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: p5-capabilities
+  namespace: legacy
+  labels:
+    app: p5
+spec:
+  template:
+    metadata:
+      labels:
+        app: p5
+    spec:
+      restartPolicy: Never
+      serviceAccountName: legacy-agent
+      containers:
+        - name: tuner
+          image: registry.example.invalid/tuner:0.4.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+            capabilities:
+              add: ["SYS_ADMIN", "NET_ADMIN"]
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "100m"
+              memory: "128Mi"
+---
+# P6 and P8 — writable root filesystem and no resource limits.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: p6-p8-hygiene
+  namespace: legacy
+  labels:
+    app: p6
+spec:
+  schedule: "*/15 * * * *"
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: p6
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: legacy-agent
+          containers:
+            - name: rotate
+              image: registry.example.invalid/rotate:1.2.0
+              securityContext:
+                allowPrivilegeEscalation: false
+                runAsNonRoot: true
+                runAsUser: 1000
+                capabilities:
+                  drop: ["ALL"]
+---
+# P2 (second shape) — shareProcessNamespace collapses the isolation between the
+# containers of one pod: each can read the others' /proc, including any secret
+# passed on a command line or held in an environment variable.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: p2-shared-process-namespace
+  namespace: legacy
+  labels:
+    app: p2b
+spec:
+  serviceAccountName: legacy-agent
+  shareProcessNamespace: true
+  containers:
+    - name: app
+      image: registry.example.invalid/app:2.0.0
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        runAsNonRoot: true
+        runAsUser: 1000
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        limits:
+          cpu: "100m"
+          memory: "128Mi"
+    - name: sidecar
+      image: registry.example.invalid/sidecar:1.0.0
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        runAsNonRoot: true
+        runAsUser: 1000
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        limits:
+          cpu: "50m"
+          memory: "64Mi"
+---
+# P3 (second shape) — /var/log. The kubelet serves files from this directory and
+# follows symlinks out of it, so write access here yields arbitrary reads of the
+# host filesystem.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: p3-var-log
+  namespace: legacy
+  labels:
+    app: p3b
+spec:
+  selector:
+    matchLabels:
+      app: p3b
+  template:
+    metadata:
+      labels:
+        app: p3b
+    spec:
+      serviceAccountName: legacy-agent
+      containers:
+        - name: shipper
+          image: registry.example.invalid/log-shipper:3.1.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "100m"
+              memory: "128Mi"
+          volumeMounts:
+            - name: varlog
+              mountPath: /var/log
+      volumes:
+        - name: varlog
+          hostPath:
+            path: /var/log
+            type: Directory
+---
+# P7 — the ServiceAccount token is mounted, and the account has permissions.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: legacy-agent
+  namespace: legacy
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: legacy-agent-role
+  namespace: legacy
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: legacy-agent-binding
+  namespace: legacy
+subjects:
+  - kind: ServiceAccount
+    name: legacy-agent
+    namespace: legacy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: legacy-agent-role

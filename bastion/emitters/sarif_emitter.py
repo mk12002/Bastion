@@ -1,0 +1,196 @@
+"""SARIF 2.1.0 output, for GitHub code scanning and any SARIF-aware viewer.
+
+An honest limitation, stated here and in the docs: **SARIF has no native graph
+type.** An escalation path is the whole point of Bastion and SARIF cannot
+represent one structurally. Bastion therefore encodes each path twice - as a
+readable chain in the result message, and as ordered ``relatedLocations`` so a
+viewer can jump from hop to hop - and puts the structured form in
+``properties.escalationPath`` for anything that wants to parse it.
+
+If you need the graph, read the JSON. The SARIF is for the merge gate.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from bastion.core.models import Finding, Path, Report, Severity
+from bastion.core.redaction import redact_value
+from bastion.rules import catalog
+
+SARIF_VERSION = "2.1.0"
+SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
+INFORMATION_URI = "https://github.com/bastion-sec/bastion"
+
+#: SARIF has three useful levels; Bastion has five severities.
+_LEVEL_BY_SEVERITY = {
+    Severity.CRITICAL: "error",
+    Severity.HIGH: "error",
+    Severity.MEDIUM: "warning",
+    Severity.LOW: "note",
+    Severity.INFO: "note",
+}
+
+#: GitHub reads this to sort code-scanning alerts.
+_SECURITY_SEVERITY = {
+    Severity.CRITICAL: "9.5",
+    Severity.HIGH: "8.0",
+    Severity.MEDIUM: "5.0",
+    Severity.LOW: "3.0",
+    Severity.INFO: "1.0",
+}
+
+
+def _rule_descriptors() -> list[dict[str, Any]]:
+    return [
+        {
+            "id": spec.id,
+            "name": spec.title.replace(" ", ""),
+            "shortDescription": {"text": spec.title},
+            "fullDescription": {"text": spec.description},
+            "help": {
+                "text": (
+                    f"{spec.description}\n\nRemediation: {spec.remediation}\n\n"
+                    f"False positives: {spec.false_positive_note}"
+                ),
+                "markdown": (
+                    f"{spec.description}\n\n"
+                    f"**Remediation.** {spec.remediation}\n\n"
+                    f"**False positives.** {spec.false_positive_note}"
+                ),
+            },
+            "defaultConfiguration": {"level": _LEVEL_BY_SEVERITY[spec.severity]},
+            "properties": {
+                "tags": ["security", "kubernetes", "rbac", spec.family],
+                "security-severity": _SECURITY_SEVERITY[spec.severity],
+                "family": spec.family,
+                "precision": spec.confidence.value.lower(),
+            },
+        }
+        for spec in catalog.ALL_RULES
+    ]
+
+
+def _location(file: str, line: int) -> dict[str, Any]:
+    return {
+        "physicalLocation": {
+            "artifactLocation": {"uri": file, "uriBaseId": "%SRCROOT%"},
+            "region": {"startLine": max(1, line)},
+        }
+    }
+
+
+def _path_for_finding(report: Report, finding: Finding) -> Path | None:
+    """The shortest path whose source is this finding's node, if any."""
+    if finding.node is None or not finding.path_context.on_path:
+        return None
+    for path in report.paths:
+        if any(node.id == finding.node.id for node in path.nodes):
+            return path
+    return None
+
+
+def _message(report: Report, finding: Finding) -> str:
+    text = f"[{finding.priority.value}] {finding.title}: {finding.description}"
+    path = _path_for_finding(report, finding)
+    if path is not None:
+        chain = " -> ".join(node.label() for node in path.nodes)
+        prefix = (
+            "The ServiceAccount this workload runs as is on an escalation path"
+            if finding.path_context.cross_linked
+            else "This resource is on an escalation path"
+        )
+        text += (
+            f" {prefix}: {chain}. "
+            f"({path.length} step{'s' if path.length != 1 else ''} to "
+            f"{path.terminal.label()}.)"
+        )
+    return text
+
+
+def _related_locations(path: Path | None) -> list[dict[str, Any]]:
+    if path is None:
+        return []
+    related: list[dict[str, Any]] = []
+    for index, edge in enumerate(path.edges, start=1):
+        location = _location(edge.evidence.file, edge.evidence.line)
+        location["message"] = {
+            "text": f"Step {index} ({edge.edge_type.value}): {edge.justification}"
+        }
+        location["id"] = index
+        related.append(location)
+    return related
+
+
+def build_document(report: Report) -> dict[str, Any]:
+    report.sort()
+    rule_index = {spec.id: i for i, spec in enumerate(catalog.ALL_RULES)}
+
+    results: list[dict[str, Any]] = []
+    for finding in report.findings:
+        path = _path_for_finding(report, finding)
+        result: dict[str, Any] = {
+            "ruleId": finding.rule_id,
+            "level": _LEVEL_BY_SEVERITY[finding.severity],
+            "message": {"text": _message(report, finding)},
+            "locations": [_location(finding.evidence.file, finding.evidence.line)],
+            "partialFingerprints": {"bastionFindingId": finding.id},
+            "properties": {
+                "priority": finding.priority.value,
+                "severity": finding.severity.value,
+                "confidence": finding.confidence.value,
+                "resource": finding.evidence.resource_ref,
+                "onEscalationPath": finding.path_context.on_path,
+                "crossLinked": finding.path_context.cross_linked,
+                "escalationPath": path.to_dict() if path else None,
+            },
+        }
+        if finding.rule_id in rule_index:
+            result["ruleIndex"] = rule_index[finding.rule_id]
+        related = _related_locations(path)
+        if related:
+            result["relatedLocations"] = related
+        results.append(result)
+
+    document: dict[str, Any] = {
+        "$schema": SARIF_SCHEMA,
+        "version": SARIF_VERSION,
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "Bastion",
+                        "version": report.version,
+                        "semanticVersion": report.version,
+                        "informationUri": INFORMATION_URI,
+                        "rules": _rule_descriptors(),
+                    }
+                },
+                "invocations": [
+                    {
+                        "executionSuccessful": True,
+                        "commandLine": f"bastion scan {report.target}",
+                        "endTimeUtc": report.timestamp,
+                    }
+                ],
+                "results": results,
+                "properties": {
+                    "postureScore": report.posture_score,
+                    "postureFormula": report.posture_formula,
+                    "criticalPathCount": len(report.critical_paths()),
+                    "assumptions": list(report.assumptions),
+                    "limitation": (
+                        "SARIF has no native graph type. Escalation paths are represented in "
+                        "result messages and ordered relatedLocations; the structured graph is "
+                        "in the JSON report."
+                    ),
+                },
+            }
+        ],
+    }
+    return redact_value(document)  # type: ignore[return-value]
+
+
+def render_sarif(report: Report, indent: int = 2) -> str:
+    return json.dumps(build_document(report), indent=indent, ensure_ascii=False) + "\n"

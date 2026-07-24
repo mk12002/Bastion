@@ -1,0 +1,21 @@
+# Namespaces for the two-hop known answer.
+#
+# Both namespaces enforce PodSecurity, so rule E2 (pod creation -> node breach)
+# stays silent here. That is deliberate: this fixture demonstrates that RBAC
+# composition reaches cluster secrets even when pod security *is* enforced.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: build
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: prod
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

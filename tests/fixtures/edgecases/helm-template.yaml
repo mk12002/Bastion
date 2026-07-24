@@ -1,0 +1,10 @@
+# An unrendered Helm template. Bastion must skip this with a warning rather
+# than guess at what the values would be. Render the chart first:
+#   helm template ./chart | bastion scan -
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "chart.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ include "chart.name" . }}

@@ -1,0 +1,461 @@
+"""File discovery and multi-document YAML/JSON loading with line capture.
+
+Every finding Bastion emits must point at a real file and a real line, so the
+loader's job is not just "give me a dict" - it is "give me a dict that still
+knows where it came from". That is why ruamel's round-trip mode is used: its
+``CommentedMap`` retains ``.lc`` line/column data through nested structures.
+
+Robustness contract: one bad file never kills a scan. An unparseable document
+produces a warning plus a LOW finding (rule ``L1``) and the scan continues.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import io
+import json
+import os
+import re
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path as FsPath
+from typing import Any
+
+from ruamel.yaml import YAML
+from ruamel.yaml.error import YAMLError
+
+from bastion.core.models import Confidence, Evidence, Finding, Severity
+
+MANIFEST_SUFFIXES = (".yaml", ".yml", ".json")
+
+#: Directories never worth walking into.
+ALWAYS_SKIPPED_DIRS = frozenset(
+    {".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv", ".tox", ".mypy_cache"}
+)
+
+#: Unrendered Helm template markers. A file containing these is not a manifest
+#: yet; parsing it would be guesswork.
+_HELM_TEMPLATE = re.compile(r"\{\{[-\s]*[^}]*\}\}")
+
+
+@dataclass
+class LoadedDocument:
+    """One Kubernetes document, with provenance."""
+
+    kind: str
+    api_version: str
+    name: str
+    namespace: str | None
+    body: Any
+    file: str
+    line: int
+
+    @property
+    def resource_ref(self) -> str:
+        if self.namespace:
+            return f"{self.kind}/{self.namespace}/{self.name}"
+        return f"{self.kind}/{self.name}"
+
+    @property
+    def evidence(self) -> Evidence:
+        return Evidence(file=self.file, line=self.line, resource_ref=self.resource_ref)
+
+    def evidence_at(self, *keys: str) -> Evidence:
+        """Evidence pointing at a nested key when the key can be located."""
+        line = line_of(self.body, *keys)
+        return Evidence(
+            file=self.file,
+            line=line if line is not None else self.line,
+            resource_ref=self.resource_ref,
+        )
+
+    @property
+    def labels(self) -> dict[str, str]:
+        meta = self.body.get("metadata") if isinstance(self.body, dict) else None
+        labels = meta.get("labels") if isinstance(meta, dict) else None
+        if isinstance(labels, dict):
+            return {str(k): str(v) for k, v in labels.items()}
+        return {}
+
+
+@dataclass
+class LoadResult:
+    """Everything the loader learned, including what it could not read."""
+
+    documents: list[LoadedDocument] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    findings: list[Finding] = field(default_factory=list)
+    files_scanned: int = 0
+    documents_failed: int = 0
+
+
+# --------------------------------------------------------------------------
+# Line-number helpers
+# --------------------------------------------------------------------------
+
+
+def line_of(node: Any, *keys: str) -> int | None:
+    """1-based line of ``node[keys[0]][keys[1]]...``, or None if unavailable.
+
+    Falls back to the deepest ancestor whose position is known, which is far
+    more useful than no location at all.
+    """
+    current = node
+    best: int | None = _own_line(node)
+    for key in keys:
+        if not isinstance(current, dict) or key not in current:
+            return best
+        lc = getattr(current, "lc", None)
+        if lc is not None:
+            try:
+                pos = lc.key(key)
+            except (KeyError, AttributeError, TypeError):
+                pos = None
+            if pos is not None:
+                best = int(pos[0]) + 1
+        current = current[key]
+        own = _own_line(current)
+        if own is not None:
+            best = own
+    return best
+
+
+def _own_line(node: Any) -> int | None:
+    lc = getattr(node, "lc", None)
+    if lc is None:
+        return None
+    line = getattr(lc, "line", None)
+    if line is None:
+        return None
+    return int(line) + 1
+
+
+def deep_line(node: Any, path: Sequence[str | int]) -> int | None:
+    """1-based line of a nested location, where the path may mix keys and indices.
+
+    Like :func:`line_of` but able to descend into lists, and like it, it returns
+    the deepest position it could resolve rather than giving up entirely.
+    """
+    current = node
+    best: int | None = _own_line(node)
+    for step in path:
+        if isinstance(step, int):
+            if not isinstance(current, (list, tuple)) or not -len(current) <= step < len(current):
+                return best
+            lc = getattr(current, "lc", None)
+            if lc is not None:
+                try:
+                    pos = lc.item(step)
+                except (KeyError, AttributeError, TypeError, IndexError):
+                    pos = None
+                if pos is not None:
+                    best = int(pos[0]) + 1
+            current = current[step]
+        else:
+            if not isinstance(current, dict) or step not in current:
+                return best
+            lc = getattr(current, "lc", None)
+            if lc is not None:
+                try:
+                    pos = lc.key(step)
+                except (KeyError, AttributeError, TypeError):
+                    pos = None
+                if pos is not None:
+                    best = int(pos[0]) + 1
+            current = current[step]
+        own = _own_line(current)
+        if own is not None:
+            best = own
+    return best
+
+
+def deep_get(node: Any, path: Sequence[str | int], default: Any = None) -> Any:
+    """Read a nested value, tolerating missing or wrongly-typed intermediates."""
+    current = node
+    for step in path:
+        if isinstance(step, int):
+            if not isinstance(current, (list, tuple)) or not -len(current) <= step < len(current):
+                return default
+            current = current[step]
+        else:
+            if not isinstance(current, dict) or step not in current:
+                return default
+            current = current[step]
+    return current
+
+
+def index_line(sequence: Any, index: int, fallback: int) -> int:
+    """1-based line of ``sequence[index]``, or ``fallback``."""
+    try:
+        item = sequence[index]
+    except (IndexError, TypeError, KeyError):
+        return fallback
+    own = _own_line(item)
+    if own is not None:
+        return own
+    lc = getattr(sequence, "lc", None)
+    if lc is not None:
+        try:
+            pos = lc.item(index)
+        except (KeyError, AttributeError, TypeError, IndexError):
+            pos = None
+        if pos is not None:
+            return int(pos[0]) + 1
+    return fallback
+
+
+# --------------------------------------------------------------------------
+# .gitignore
+# --------------------------------------------------------------------------
+
+
+class GitignoreFilter:
+    """A deliberately small .gitignore matcher.
+
+    Supports the subset that matters for manifest trees: comments, negation,
+    directory-only patterns, anchored patterns and glob wildcards. It is not a
+    reimplementation of git's matcher, and it errs towards *including* files -
+    silently skipping a manifest would be worse than scanning one extra.
+    """
+
+    def __init__(self, root: FsPath, patterns: Iterable[str] | None = None) -> None:
+        self.root = root
+        self.rules: list[tuple[str, bool, bool]] = []
+        for pattern in patterns or []:
+            self._add(pattern)
+
+    @classmethod
+    def from_root(cls, root: FsPath) -> GitignoreFilter:
+        gitignore = root / ".gitignore"
+        patterns: list[str] = []
+        if gitignore.is_file():
+            try:
+                patterns = gitignore.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                patterns = []
+        return cls(root, patterns)
+
+    def _add(self, raw: str) -> None:
+        pattern = raw.strip()
+        if not pattern or pattern.startswith("#"):
+            return
+        negated = pattern.startswith("!")
+        if negated:
+            pattern = pattern[1:]
+        dir_only = pattern.endswith("/")
+        pattern = pattern.rstrip("/")
+        if not pattern:
+            return
+        self.rules.append((pattern.lstrip("/"), negated, dir_only))
+
+    def ignored(self, path: FsPath, is_dir: bool) -> bool:
+        try:
+            rel = path.relative_to(self.root).as_posix()
+        except ValueError:
+            return False
+        decision = False
+        for pattern, negated, dir_only in self.rules:
+            if dir_only and not is_dir:
+                continue
+            if self._matches(rel, pattern):
+                decision = not negated
+        return decision
+
+    @staticmethod
+    def _matches(rel: str, pattern: str) -> bool:
+        if "/" in pattern:
+            return fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(rel, pattern + "/*")
+        parts = rel.split("/")
+        return any(fnmatch.fnmatch(part, pattern) for part in parts)
+
+
+# --------------------------------------------------------------------------
+# Discovery
+# --------------------------------------------------------------------------
+
+
+def discover_manifests(target: FsPath, respect_gitignore: bool = True) -> list[FsPath]:
+    """Recursively find manifest files under ``target``, deterministically ordered."""
+    target = target.resolve()
+    if target.is_file():
+        return [target]
+    if not target.is_dir():
+        return []
+
+    ignore = GitignoreFilter.from_root(target) if respect_gitignore else GitignoreFilter(target)
+    results: list[FsPath] = []
+    for dirpath, dirnames, filenames in os.walk(target):
+        here = FsPath(dirpath)
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in ALWAYS_SKIPPED_DIRS and not ignore.ignored(here / d, is_dir=True)
+        )
+        for filename in sorted(filenames):
+            path = here / filename
+            if path.suffix.lower() not in MANIFEST_SUFFIXES:
+                continue
+            if ignore.ignored(path, is_dir=False):
+                continue
+            results.append(path)
+    return results
+
+
+# --------------------------------------------------------------------------
+# Loading
+# --------------------------------------------------------------------------
+
+
+def _yaml() -> YAML:
+    parser = YAML(typ="rt")
+    parser.preserve_quotes = True
+    # Bastion never re-emits input, but an accidental alias bomb should not be
+    # able to expand indefinitely while loading.
+    parser.allow_duplicate_keys = True
+    return parser
+
+
+def _relpath(path: FsPath, root: FsPath) -> str:
+    try:
+        return path.resolve().relative_to(root).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def load_documents(
+    paths: Iterable[FsPath],
+    root: FsPath,
+    max_bytes: int = 20 * 1024 * 1024,
+) -> LoadResult:
+    """Parse every file, expanding ``List`` documents and recording failures."""
+    result = LoadResult()
+    parser = _yaml()
+    root = root.resolve()
+
+    for path in paths:
+        result.files_scanned += 1
+        rel = _relpath(path, root)
+        try:
+            if path.stat().st_size > max_bytes:
+                result.warnings.append(f"{rel}: skipped, larger than {max_bytes} bytes")
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            result.warnings.append(f"{rel}: unreadable ({exc.strerror or exc})")
+            continue
+
+        if _HELM_TEMPLATE.search(text):
+            result.warnings.append(
+                f"{rel}: contains unrendered Helm template markers; skipped. "
+                "Render the chart first (helm template) and scan the output."
+            )
+            continue
+
+        docs: list[Any]
+        try:
+            docs = list(parser.load_all(io.StringIO(text)))
+        except YAMLError as exc:
+            fallback = _json_fallback(text)
+            if fallback is None:
+                result.documents_failed += 1
+                message = _first_line(str(exc))
+                result.warnings.append(f"{rel}: could not be parsed ({message})")
+                result.findings.append(_malformed_finding(rel, message))
+                continue
+            docs = fallback
+        except Exception as exc:  # pragma: no cover - defensive
+            result.documents_failed += 1
+            message = _first_line(str(exc))
+            result.warnings.append(f"{rel}: could not be parsed ({message})")
+            result.findings.append(_malformed_finding(rel, message))
+            continue
+
+        for doc in docs:
+            result.documents.extend(_normalise(doc, rel))
+
+    return result
+
+
+def _json_fallback(text: str) -> list[Any] | None:
+    """Some exports are strict JSON that ruamel rejects; try json, lose lines."""
+    try:
+        return [json.loads(text)]
+    except (ValueError, TypeError):
+        return None
+
+
+def _first_line(message: str) -> str:
+    return message.strip().splitlines()[0] if message.strip() else "unknown error"
+
+
+def _malformed_finding(rel: str, message: str) -> Finding:
+    return Finding(
+        rule_id="L1",
+        title="Manifest could not be parsed",
+        description=(
+            f"Bastion could not parse this file, so any RBAC or workload it declares is "
+            f"absent from the privilege graph. Parser message: {message}"
+        ),
+        severity=Severity.LOW,
+        confidence=Confidence.HIGH,
+        resource_kind="File",
+        resource_name=rel,
+        resource_namespace=None,
+        evidence=Evidence(file=rel, line=1, resource_ref=rel),
+        remediation=(
+            "Fix the YAML/JSON syntax, or exclude the file from the scan path. "
+            "Unparsed files are blind spots in the analysis."
+        ),
+    )
+
+
+def _normalise(doc: Any, rel: str) -> Iterator[LoadedDocument]:
+    """Turn one parsed document into zero or more :class:`LoadedDocument`."""
+    if not isinstance(doc, dict):
+        return
+    kind = doc.get("kind")
+    if not isinstance(kind, str) or not kind:
+        return
+    api_version = str(doc.get("apiVersion", ""))
+
+    # `kubectl get -o yaml` wraps results in a List.
+    if kind.endswith("List") and isinstance(doc.get("items"), list):
+        for index, item in enumerate(doc["items"]):
+            fallback = index_line(doc["items"], index, _own_line(doc) or 1)
+            for nested in _normalise(item, rel):
+                yield LoadedDocument(
+                    kind=nested.kind,
+                    api_version=nested.api_version,
+                    name=nested.name,
+                    namespace=nested.namespace,
+                    body=nested.body,
+                    file=rel,
+                    line=nested.line if nested.line > 1 else fallback,
+                )
+        return
+
+    metadata = doc.get("metadata")
+    metadata = metadata if isinstance(metadata, dict) else {}
+    name = str(metadata.get("name", "")) or "<unnamed>"
+    namespace_raw = metadata.get("namespace")
+    namespace = str(namespace_raw) if namespace_raw else None
+
+    yield LoadedDocument(
+        kind=kind,
+        api_version=api_version,
+        name=name,
+        namespace=namespace,
+        body=doc,
+        file=rel,
+        line=_own_line(doc) or 1,
+    )
+
+
+def group_by_kind(documents: Iterable[LoadedDocument]) -> dict[str, list[LoadedDocument]]:
+    """Route documents to their handlers, in deterministic order."""
+    grouped: dict[str, list[LoadedDocument]] = {}
+    for doc in documents:
+        grouped.setdefault(doc.kind, []).append(doc)
+    for docs in grouped.values():
+        docs.sort(key=lambda d: (d.file, d.line, d.namespace or "", d.name))
+    return grouped

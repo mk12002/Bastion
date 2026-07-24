@@ -1,0 +1,107 @@
+# E3 — pods/exec transfers the target pod's identity to the subject.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: support
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: oncall
+  namespace: support
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: billing
+  namespace: support
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pod-debugger
+  namespace: support
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: oncall-can-exec
+  namespace: support
+subjects:
+  - kind: ServiceAccount
+    name: oncall
+    namespace: support
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pod-debugger
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: billing-api
+  namespace: support
+  labels:
+    app: billing-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: billing-api
+  template:
+    metadata:
+      labels:
+        app: billing-api
+    spec:
+      serviceAccountName: billing
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: billing
+          image: registry.example.invalid/billing:1.0.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+---
+# The billing account can read Secrets in its own namespace, so exec into its
+# pod is a real step towards credentials rather than a dead end.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: billing-secrets
+  namespace: support
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: billing-reads-secrets
+  namespace: support
+subjects:
+  - kind: ServiceAccount
+    name: billing
+    namespace: support
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: billing-secrets

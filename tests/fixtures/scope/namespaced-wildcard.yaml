@@ -1,0 +1,46 @@
+# A RoleBinding naming a wildcard ClusterRole.
+#
+# This is extremely common RBAC, and it is the shape that makes naive analysers
+# over-report: the ClusterRole says "everything", so a tool that reads the rule
+# without checking the binding's scope concludes the subject can proxy to nodes,
+# approve certificates and rewrite admission webhooks.
+#
+# It cannot. A namespaced binding only ever applies to namespaced resources.
+# Bastion must report the namespaced escalations (E1, E3-E9) and none of the
+# cluster-scoped ones (E10-E14).
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tenant
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tenant-admin
+  namespace: tenant
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: everything-everywhere
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tenant-admin-in-one-namespace
+  namespace: tenant
+subjects:
+  - kind: ServiceAccount
+    name: tenant-admin
+    namespace: tenant
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: everything-everywhere

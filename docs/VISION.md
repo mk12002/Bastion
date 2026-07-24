@@ -1,0 +1,97 @@
+# Vision
+
+## What Bastion is
+
+**A tool that answers one question well: who can become cluster-admin from here,
+and how?**
+
+It answers it from files, before anything is deployed, with an explanation a
+human can follow and check.
+
+## Who it is for
+
+- **Platform engineers reviewing a pull request** that changes RBAC, who need to
+  know whether it opens a route that did not exist before.
+- **Security engineers hardening a multi-tenant cluster**, who need to see how
+  grants compose across namespaces rather than one Role at a time.
+- **Auditors**, who need evidence with a file, a line, and a stated assumption —
+  not a score with hidden weights.
+- **Teams gating manifest changes in CI**, who need a deterministic exit code.
+
+## What it is not
+
+Saying this precisely matters more than the feature list, because a tool that
+overclaims gets trusted in situations it cannot cover.
+
+- **Not a live-cluster CSPM.** It never contacts a cluster. Use KubeHound,
+  rbac-police or KubiScan for what is deployed right now.
+- **Not an admission controller.** It cannot stop anything. Kyverno and
+  Gatekeeper enforce; Bastion belongs upstream of them, at review time.
+- **Not a runtime-security agent.** It sees declarations, never behaviour.
+- **Not a general YAML or Kubernetes linter.** It will not tell you your labels
+  are inconsistent or your image tag is `latest`. Trivy, Checkov and kube-score
+  do that well already.
+- **Not an exploitation tool.** It reports the path and never walks it. There is
+  no mode, flag, or fixture that changes this.
+
+## The design commitments
+
+Six properties, each expensive to add later and cheap to hold from the start.
+
+**1. Explainability is the product.** An escalation path a reader cannot follow
+step by step is a defect, not a finding. Every edge carries a plain-language
+justification that appears verbatim in the report; the model refuses to
+construct an edge without one.
+
+**2. Files only, forever.** No kubeconfig, no API server, no network. This is a
+safety property *and* what makes the output deterministic enough to gate a merge
+on, and it is enforced by a test that walks the syntax tree rather than by
+convention.
+
+**3. Determinism.** Same input, byte-identical output, path ordering included.
+Unstable ordering makes CI diffs meaningless and quietly destroys trust in the
+tool, so traversal sorts before every expansion.
+
+**4. Calibration over volume.** Kubernetes configuration generates enormous
+finding counts if you lint everything. Path-based prioritisation — an isolated
+misconfiguration ranks below the identical one that is provably part of a chain —
+is what keeps the top of the report worth reading.
+
+**5. Honest assumptions.** Static analysis cannot see admission controllers,
+in-cluster RBAC absent from the input, or runtime state. Every such assumption
+appears in the output, not silently baked into a confident number.
+
+**6. The inert-fixture law.** Fixtures are genuinely misconfigured *declarative
+manifests*, never exploit code. Absolute, and enforced on every commit.
+
+## Where it is going
+
+Demand-driven, each item its own cycle against the existing spine.
+
+- **Deeper admission-policy awareness.** Bastion detects PodSecurity labels and
+  the presence of Kyverno/Gatekeeper resources. Actually parsing those policies
+  and downgrading E2 when enforcement is provably present is the single largest
+  accuracy gain available.
+- **User-extensible rules.** Rules are Python today, which means contributing one
+  means writing code. rbac-police's Rego policy files are a genuinely better
+  contributor experience and worth learning from.
+- **Least-privilege synthesis.** Bastion names the rule to delete. Emitting the
+  narrower Role that preserves the workload's stated needs — as `rbac-tool gen`
+  does — is the natural next step.
+- **Opt-in live read.** A `kubectl get -o yaml` ingestion helper with an explicit
+  warning. The default stays fully offline, always.
+- **Hypergraph edges.** Some escalations require a conjunction of permissions.
+  Today those collapse into one edge with both preconditions named in the
+  justification; modelling them exactly would be more precise.
+- **Tenancy analysis.** Cross-namespace boundary violations in multi-tenant
+  clusters, which is where the composition problem bites hardest.
+
+## The measure of success
+
+Not the number of findings. Two things:
+
+1. **A platform engineer reads a path diagram and immediately understands an
+   escalation they had not seen** — and can check it against their manifests
+   without taking Bastion's word for it.
+2. **A team leaves `--fail-on-new-path` switched on** after three months,
+   because it has never cried wolf.

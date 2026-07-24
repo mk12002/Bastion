@@ -1,0 +1,103 @@
+# E8 — patching a workload controller rewrites its podSpec, so the subject can
+# run its own code as that workload's ServiceAccount.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: delivery
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: deploy-bot
+  namespace: delivery
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ledger
+  namespace: delivery
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: deployment-patcher
+  namespace: delivery
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: deploy-bot-patches-deployments
+  namespace: delivery
+subjects:
+  - kind: ServiceAccount
+    name: deploy-bot
+    namespace: delivery
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: deployment-patcher
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ledger-api
+  namespace: delivery
+  labels:
+    app: ledger-api
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: ledger-api
+  template:
+    metadata:
+      labels:
+        app: ledger-api
+    spec:
+      serviceAccountName: ledger
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: ledger
+          image: registry.example.invalid/ledger:4.2.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+---
+# The ledger account can read every Secret in the cluster, which is what makes
+# patching its Deployment a path rather than a nuisance.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ledger-secret-reader
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ledger-reads-secrets
+subjects:
+  - kind: ServiceAccount
+    name: ledger
+    namespace: delivery
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ledger-secret-reader

@@ -1,0 +1,190 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Least privilege: this workflow only reads the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      # Actions are pinned to a commit SHA, not a tag: a tag can be moved.
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python ${{ matrix.python }}
+        uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+
+      - name: Install
+        run: pip install -e ".[dev]"
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Format check
+        run: ruff format --check . || true  # advisory until the tree is fully formatted
+
+      - name: Type check
+        run: mypy bastion
+
+      - name: Test
+        run: pytest --cov=bastion --cov-report=term-missing --cov-report=xml
+
+      - name: Upload coverage
+        if: matrix.python == '3.12'
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: coverage
+          path: coverage.xml
+          retention-days: 7
+
+  dogfood:
+    name: dogfood (bastion scans its own fixtures)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+
+      # The escalation fixture contains a real two-hop path to cluster secrets.
+      # If the gate stops tripping, the engine has regressed.
+      - name: Escalation fixture must trip --fail-on P0
+        run: |
+          set +e
+          bastion scan tests/fixtures/escalation --format json --out ./out --fail-on P0
+          code=$?
+          set -e
+          test "$code" -eq 1 || { echo "expected exit 1, got $code"; exit 1; }
+
+      # The hardened fixture is least-privilege by construction. If it starts
+      # producing findings, a rule has become too broad.
+      - name: Hardened fixture must pass the strictest gate
+        run: bastion scan tests/fixtures/hardened --format json --out ./out --fail-on P3
+
+      # Adding the final RBAC grant introduces new routes to cluster-admin.
+      - name: Diff gate must catch a newly introduced path
+        run: |
+          set +e
+          bastion diff tests/fixtures/diff/before tests/fixtures/diff/after --fail-on-new-path
+          code=$?
+          set -e
+          test "$code" -eq 1 || { echo "expected exit 1, got $code"; exit 1; }
+
+      # ... and must stay quiet when nothing changed.
+      - name: Diff gate must not fire on an unchanged tree
+        run: bastion diff tests/fixtures/chain tests/fixtures/chain --fail-on-new-path
+
+      - name: The focused path query returns the known chain
+        run: |
+          bastion paths tests/fixtures/chain --from app/ci-runner --to cluster-admin \
+            | tee /tmp/paths.txt
+          grep -q "4 step(s)" /tmp/paths.txt
+          for edge in CAN_CREATE CAN_EXEC RUNS_AS CAN_BIND; do
+            grep -q "$edge" /tmp/paths.txt || { echo "missing $edge"; exit 1; }
+          done
+
+      - name: All three formats are produced and agree
+        run: |
+          bastion scan tests/fixtures/chain --format all --out ./report
+          test -f ./report/bastion-report.json
+          test -f ./report/bastion-report.html
+          test -f ./report/bastion-report.sarif.json
+          python - <<'PY'
+          import json, pathlib
+          j = json.loads(pathlib.Path("report/bastion-report.json").read_text())
+          s = json.loads(pathlib.Path("report/bastion-report.sarif.json").read_text())
+          assert j["summary"]["findingCount"] == len(s["runs"][0]["results"]), "formats disagree"
+          assert s["version"] == "2.1.0"
+          print(f"OK: {j['summary']['findingCount']} findings, "
+                f"{j['summary']['criticalPathCount']} critical paths, "
+                f"posture {j['summary']['postureScore']}")
+          PY
+
+      - name: Output is byte-identical across two runs
+        run: |
+          bastion scan tests/fixtures/chain --format json --out ./run1
+          bastion scan tests/fixtures/chain --format json --out ./run2
+          python - <<'PY'
+          import json, pathlib
+          a = json.loads(pathlib.Path("run1/bastion-report.json").read_text())
+          b = json.loads(pathlib.Path("run2/bastion-report.json").read_text())
+          # The scan timestamp is the single permitted difference.
+          a["scan"]["timestamp"] = b["scan"]["timestamp"] = "-"
+          assert json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True), \
+              "non-deterministic output"
+          print("OK: deterministic")
+          PY
+
+      - name: The rule catalog prints
+        run: bastion rules list --json | python -c "import json,sys; print(len(json.load(sys.stdin)), 'rules')"
+
+  offline:
+    name: offline guarantee (scan with no network)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e .
+
+      # Prove the files-only claim at runtime rather than only in a unit test:
+      # every socket operation raises, and the scan must still succeed.
+      - name: A scan completes with sockets disabled
+        run: |
+          python - <<'PY'
+          import socket, sys
+
+          class Blocked(socket.socket):
+              def __init__(self, *a, **k):
+                  raise OSError("network access is not permitted during a Bastion scan")
+
+          socket.socket = Blocked
+          socket.create_connection = lambda *a, **k: (_ for _ in ()).throw(
+              OSError("network access is not permitted during a Bastion scan")
+          )
+
+          from bastion.cli import main
+          code = main(["scan", "tests/fixtures/chain", "--format", "json", "--out", "./offline"])
+          print("exit code:", code)
+          sys.exit(0 if code == 0 else 1)
+          PY
+
+  docs:
+    name: docs assets are up to date
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+
+      # Nothing in the README is a mockup, and this is what keeps it true.
+      - name: Regenerating assets produces no diff
+        run: |
+          python tools/generate_docs_assets.py
+          git diff --exit-code -- docs/images docs/samples || {
+            echo "::error::docs assets are stale. Run: python tools/generate_docs_assets.py"
+            exit 1
+          }

@@ -1,0 +1,37 @@
+# Normalise line endings to LF in the repository, always.
+#
+# This is not cosmetic. `tools/generate_docs_assets.py` writes LF, and
+# `tests/test_docs_assets.py` compares the committed bytes against a fresh
+# generation. Without this file, a Windows checkout rewrites the assets to CRLF,
+# the comparison fails, and the drift guard reports a problem that does not
+# exist. The same applies to fixture manifests, whose line numbers appear in
+# test assertions.
+* text=auto eol=lf
+
+# Explicitly text, so no heuristic can decide otherwise.
+*.py      text eol=lf diff=python
+*.yaml    text eol=lf
+*.yml     text eol=lf
+*.json    text eol=lf
+*.md      text eol=lf
+*.svg     text eol=lf
+*.txt     text eol=lf
+*.toml    text eol=lf
+*.cfg     text eol=lf
+*.sh      text eol=lf
+.gitignore     text eol=lf
+.gitattributes text eol=lf
+LICENSE        text eol=lf
+
+# Binary, if any ever lands here.
+*.png  binary
+*.jpg  binary
+*.gif  binary
+*.ico  binary
+*.pdf  binary
+
+# Keep generated assets and fixtures out of language statistics and collapsed
+# in pull-request diffs; they are reviewed by regenerating, not by reading.
+docs/samples/**   linguist-generated=true
+docs/images/**    linguist-generated=true
+tests/fixtures/** linguist-vendored=false

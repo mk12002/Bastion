@@ -1,0 +1,97 @@
+# ---------------------------------------------------------------------------
+# Bastion output
+# ---------------------------------------------------------------------------
+# Reports are generated artefacts; they belong in CI artefacts, not in git.
+# docs/samples/ is deliberately NOT ignored: those are committed on purpose so
+# the README links to real, reviewable output.
+bastion-report/
+*.sarif
+!docs/samples/*.sarif.json
+bastion-report.json
+bastion-report.html
+bastion-report.sarif.json
+
+# ---------------------------------------------------------------------------
+# Python
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib60/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Virtual environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Testing and coverage
+.pytest_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+coverage.xml
+*.cover
+htmlcov/
+.hypothesis/
+nosetests.xml
+
+# Type checking and linting caches
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.pytype/
+.ruff_cache/
+
+# Packaging / release
+*.whl
+*.tar.gz
+
+# ---------------------------------------------------------------------------
+# Editors and tooling
+# ---------------------------------------------------------------------------
+.vscode/
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------------------------------------------------------------------------
+# Local scratch
+# ---------------------------------------------------------------------------
+# Somewhere to drop rendered charts while calibrating, without committing
+# somebody else's manifests by accident.
+scratch/
+tmp/
+*.local.yaml
+*.local.yml
+rendered-charts/

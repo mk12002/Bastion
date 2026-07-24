@@ -1,0 +1,81 @@
+# Three ServiceAccounts that can each become the next, in a ring. A naive
+# traversal loops here forever; Bastion's simple-path constraint terminates by
+# construction. Nothing in the ring reaches a terminal, so the correct answer is
+# "no critical paths" — reached quickly.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ring
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alpha
+  namespace: ring
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: beta
+  namespace: ring
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gamma
+  namespace: ring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ring-pod-creator
+  namespace: ring
+rules:
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: alpha-creates-pods
+  namespace: ring
+subjects:
+  - kind: ServiceAccount
+    name: alpha
+    namespace: ring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ring-pod-creator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: beta-creates-pods
+  namespace: ring
+subjects:
+  - kind: ServiceAccount
+    name: beta
+    namespace: ring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ring-pod-creator
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gamma-creates-pods
+  namespace: ring
+subjects:
+  - kind: ServiceAccount
+    name: gamma
+    namespace: ring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ring-pod-creator

@@ -1,0 +1,45 @@
+# Cross-linkage, test case.
+#
+# The identical privileged pod, but its ServiceAccount can create pods
+# cluster-wide, which puts it on an escalation path. Truth table says P1.
+#
+# The workload manifest below is byte-identical to
+# crosslink/off-path/workload.yaml. Only rbac.yaml alongside it differs.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: telemetry
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: node-exporter
+  namespace: telemetry
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-exporter
+  namespace: telemetry
+  labels:
+    app: node-exporter
+spec:
+  selector:
+    matchLabels:
+      app: node-exporter
+  template:
+    metadata:
+      labels:
+        app: node-exporter
+    spec:
+      serviceAccountName: node-exporter
+      containers:
+        - name: exporter
+          image: registry.example.invalid/node-exporter:1.7.0
+          securityContext:
+            privileged: true
+          resources:
+            limits:
+              cpu: "200m"
+              memory: "256Mi"

@@ -1,0 +1,1635 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Bastion",
+          "version": "0.1.0",
+          "semanticVersion": "0.1.0",
+          "informationUri": "https://github.com/bastion-sec/bastion",
+          "rules": [
+            {
+              "id": "E1",
+              "name": "[REDACTED]",
+              "shortDescription": {
+                "text": "Pod creation permits ServiceAccount takeover"
+              },
+              "fullDescription": {
+                "text": "A subject that can create pods (directly, or through a workload controller) in a namespace can specify any serviceAccountName in that namespace. The scheduled pod mounts that account's API token, so the permission is equivalent to 'become any ServiceAccount here'."
+              },
+              "help": {
+                "text": "A subject that can create pods (directly, or through a workload controller) in a namespace can specify any serviceAccountName in that namespace. The scheduled pod mounts that account's API token, so the permission is equivalent to 'become any ServiceAccount here'.\n\nRemediation: Scope pod-creation rights to a dedicated namespace containing only ServiceAccounts the subject is already allowed to be, or remove the grant and use a controller that creates workloads on the subject's behalf.\n\nFalse positives: Legitimate for CI systems and operators. The escalation path, not the permission itself, is the finding. Note that Kubernetes ignores resourceNames on create requests, so a narrowed rule does not reduce this.",
+                "markdown": "A subject that can create pods (directly, or through a workload controller) in a namespace can specify any serviceAccountName in that namespace. The scheduled pod mounts that account's API token, so the permission is equivalent to 'become any ServiceAccount here'.\n\n**Remediation.** Scope pod-creation rights to a dedicated namespace containing only ServiceAccounts the subject is already allowed to be, or remove the grant and use a controller that creates workloads on the subject's behalf.\n\n**False positives.** Legitimate for CI systems and operators. The escalation path, not the permission itself, is the finding. Note that Kubernetes ignores resourceNames on create requests, so a narrowed rule does not reduce this."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "escalation"
+                ],
+                "security-severity": "8.0",
+                "family": "escalation",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "E2",
+              "name": "Podcreationpermitsnodebreach",
+              "shortDescription": {
+                "text": "Pod creation permits node breach"
+              },
+              "fullDescription": {
+                "text": "With no admission policy restricting pod security, a subject that can create pods can create a privileged pod or one mounting a host path, and read the node filesystem - including the credentials of every pod on that node."
+              },
+              "help": {
+                "text": "With no admission policy restricting pod security, a subject that can create pods can create a privileged pod or one mounting a host path, and read the node filesystem - including the credentials of every pod on that node.\n\nRemediation: Enforce PodSecurity admission (pod-security.kubernetes.io/enforce: restricted) on the namespace, or an equivalent Kyverno/Gatekeeper policy, and confirm it is actually admitted in the cluster.\n\nFalse positives: Admission policy may exist in the cluster but be absent from the scanned manifests. Confidence is MEDIUM for exactly this reason, and the assumption is stated in the report.",
+                "markdown": "With no admission policy restricting pod security, a subject that can create pods can create a privileged pod or one mounting a host path, and read the node filesystem - including the credentials of every pod on that node.\n\n**Remediation.** Enforce PodSecurity admission (pod-security.kubernetes.io/enforce: restricted) on the namespace, or an equivalent Kyverno/Gatekeeper policy, and confirm it is actually admitted in the cluster.\n\n**False positives.** Admission policy may exist in the cluster but be absent from the scanned manifests. Confidence is MEDIUM for exactly this reason, and the assumption is stated in the report."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "escalation"
+                ],
+                "security-severity": "8.0",
+                "family": "escalation",
+                "precision": "medium"
+              }
+            },
+            {
+              "id": "E3",
+              "name": "[REDACTED]",
+              "shortDescription": {
+                "text": "Exec/attach into pods inherits their identity"
+              },
+              "fullDescription": {
+                "text": "pods/exec and pods/attach give an interactive process inside a running pod. That process has the pod's mounted ServiceAccount token and every secret the pod mounts, so the permission transfers the pod's identity to the subject."
+              },
+              "help": {
+                "text": "pods/exec and pods/attach give an interactive process inside a running pod. That process has the pod's mounted ServiceAccount token and every secret the pod mounts, so the permission transfers the pod's identity to the subject.\n\nRemediation: Restrict exec rights to namespaces whose workloads hold no more privilege than the subject already has, or drop the grant and use audited break-glass tooling.\n\nFalse positives: A common and often necessary debugging grant. It is still a real identity-transfer path, and it is reported as one.",
+                "markdown": "pods/exec and pods/attach give an interactive process inside a running pod. That process has the pod's mounted ServiceAccount token and every secret the pod mounts, so the permission transfers the pod's identity to the subject.\n\n**Remediation.** Restrict exec rights to namespaces whose workloads hold no more privilege than the subject already has, or drop the grant and use audited break-glass tooling.\n\n**False positives.** A common and often necessary debugging grant. It is still a real identity-transfer path, and it is reported as one."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "escalation"
+                ],
+                "security-severity": "8.0",
+                "family": "escalation",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "E4",
+              "name": "[REDACTED]",
+              "shortDescription": {
+                "text": "Secret read permits credential and token takeover"
+              },
+              "fullDescription": {
+                "text": "get/list/watch on secrets yields the contents of every matching Secret, including ServiceAccount tokens and any credential stored there."
+              },
+              "help": {
+                "text": "get/list/watch on secrets yields the contents of every matching Secret, including ServiceAccount tokens and any credential stored there.\n\nRemediation: Narrow the rule with resourceNames to the specific Secrets the workload needs, or move the credential to a projected token or an external secret store.\n\nFalse positives: resourceNames genuinely narrows the scope and Bastion honours it. A cluster-wide list on secrets is never narrow.",
+                "markdown": "get/list/watch on secrets yields the contents of every matching Secret, including ServiceAccount tokens and any credential stored there.\n\n**Remediation.** Narrow the rule with resourceNames to the specific Secrets the workload needs, or move the credential to a projected token or an external secret store.\n\n**False positives.** resourceNames genuinely narrows the scope and Bastion honours it. A cluster-wide list on secrets is never narrow."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "escalation"
+                ],
+                "security-severity": "8.0",
+                "family": "escalation",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "E5",
+              "name": "[REDACTED]",
+              "shortDescription": {
+                "text": "Impersonation permits direct identity assumption"
+              },
+              "fullDescription": {
+                "text": "The impersonate verb lets a subject act as another user, group or ServiceAccount. Unrestricted, it includes impersonating a cluster administrator or the system:masters group."
+              },
+              "help": {
+                "text": "The impersonate verb lets a subject act as another user, group or ServiceAccount. Unrestricted, it includes impersonating a cluster administrator or the system:masters group.\n\nRemediation: Remove the impersonate grant, or narrow it with resourceNames to the specific identities the subject legitimately proxies for.\n\nFalse positives: Legitimate for authenticating proxies and a small number of audit tools; rarely legitimate anywhere else.",
+                "markdown": "The impersonate verb lets a subject act as another user, group or ServiceAccount. Unrestricted, it includes impersonating a cluster administrator or the system:masters group.\n\n**Remediation.** Remove the impersonate grant, or narrow it with resourceNames to the specific identities the subject legitimately proxies for.\n\n**False positives.** Legitimate for authenticating proxies and a small number of audit tools; rarely legitimate anywhere else."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "escalation"
+                ],
+                "security-severity": "9.5",
+                "family": "escalation",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "E6",
+              "name": "Bindingcreationpermitsself-grantedprivilege",
+              "shortDescription": {
+                "text": "Binding creation permits self-granted privilege"
+              },
+              "fullDescription": {
+                "text": "Creating RoleBindings or ClusterRoleBindings, or holding the bind or escalate verbs, lets a subject attach an existing Role or ClusterRole to itself."
+              },
+              "help": {
+                "text": "Creating RoleBindings or ClusterRoleBindings, or holding the bind or escalate verbs, lets a subject attach an existing Role or ClusterRole to itself.\n\nRemediation: Remove binding-creation rights from workload identities. Where an operator must manage RBAC, scope it to a namespace and audit the roles it can reference.\n\nFalse positives: Operators that legitimately manage RBAC will trip this. Note that Kubernetes' privilege-escalation prevention blocks granting permissions the subject does not already hold unless it also has the escalate verb - Bastion states this caveat in the edge justification and lowers confidence when escalate is absent.",
+                "markdown": "Creating RoleBindings or ClusterRoleBindings, or holding the bind or escalate verbs, lets a subject attach an existing Role or ClusterRole to itself.\n\n**Remediation.** Remove binding-creation rights from workload identities. Where an operator must manage RBAC, scope it to a namespace and audit the roles it can reference.\n\n**False positives.** Operators that legitimately manage RBAC will trip this. Note that Kubernetes' privilege-escalation prevention blocks granting permissions the subject does not already hold unless it also has the escalate verb - Bastion states this caveat in the edge justification and lowers confidence when escalate is absent."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "escalation"
+                ],
+                "security-severity": "9.5",
+                "family": "escalation",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "E7",
+              "name": "Rolemodificationpermitsself-grantedprivilege",
+              "shortDescription": {
+                "text": "Role modification permits self-granted privilege"
+              },
+              "fullDescription": {
+                "text": "update or patch on roles/clusterroles lets a subject rewrite the permissions of a role it is already bound to, granting itself anything."
+              },
+              "help": {
+                "text": "update or patch on roles/clusterroles lets a subject rewrite the permissions of a role it is already bound to, granting itself anything.\n\nRemediation: Remove write access to RBAC resources from workload identities; manage roles through a reviewed GitOps pipeline instead.\n\nFalse positives: Same operator caveat as E6, and the same privilege-escalation-prevention caveat: without the escalate verb the API server refuses writes that grant permissions the subject lacks.",
+                "markdown": "update or patch on roles/clusterroles lets a subject rewrite the permissions of a role it is already bound to, granting itself anything.\n\n**Remediation.** Remove write access to RBAC resources from workload identities; manage roles through a reviewed GitOps pipeline instead.\n\n**False positives.** Same operator caveat as E6, and the same privilege-escalation-prevention caveat: without the escalate verb the API server refuses writes that grant permissions the subject lacks."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "escalation"
+                ],
+                "security-severity": "9.5",
+                "family": "escalation",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "E8",
+              "name": "[REDACTED]",
+              "shortDescription": {
+                "text": "Workload controller write permits ServiceAccount takeover"
+              },
+              "fullDescription": {
+                "text": "update or patch on a Deployment, StatefulSet, DaemonSet, Job or CronJob lets a subject alter that workload's podSpec - its image, its command and its node placement - and so run code as the workload's ServiceAccount."
+              },
+              "help": {
+                "text": "update or patch on a Deployment, StatefulSet, DaemonSet, Job or CronJob lets a subject alter that workload's podSpec - its image, its command and its node placement - and so run code as the workload's ServiceAccount.\n\nRemediation: Scope workload write access to namespaces whose ServiceAccounts hold no more privilege than the subject, or narrow the rule with resourceNames.\n\nFalse positives: Standard for deployment tooling. As with E1, the chain is the finding.",
+                "markdown": "update or patch on a Deployment, StatefulSet, DaemonSet, Job or CronJob lets a subject alter that workload's podSpec - its image, its command and its node placement - and so run code as the workload's ServiceAccount.\n\n**Remediation.** Scope workload write access to namespaces whose ServiceAccounts hold no more privilege than the subject, or narrow the rule with resourceNames.\n\n**False positives.** Standard for deployment tooling. As with E1, the chain is the finding."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "escalation"
+                ],
+                "security-severity": "8.0",
+                "family": "escalation",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "E9",
+              "name": "[REDACTED]'tokens",
+              "shortDescription": {
+                "text": "TokenRequest creation mints other identities' tokens"
+              },
+              "fullDescription": {
+                "text": "create on serviceaccounts/token mints a valid API token for any ServiceAccount in scope, which is direct identity assumption."
+              },
+              "help": {
+                "text": "create on serviceaccounts/token mints a valid API token for any ServiceAccount in scope, which is direct identity assumption.\n\nRemediation: Narrow the rule with resourceNames to the specific ServiceAccounts, or remove it.\n\nFalse positives: Legitimate for some authentication integrations and token-exchange controllers.",
+                "markdown": "create on serviceaccounts/token mints a valid API token for any ServiceAccount in scope, which is direct identity assumption.\n\n**Remediation.** Narrow the rule with resourceNames to the specific ServiceAccounts, or remove it.\n\n**False positives.** Legitimate for some authentication integrations and token-exchange controllers."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "escalation"
+                ],
+                "security-severity": "8.0",
+                "family": "escalation",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "E10",
+              "name": "nodes/proxyreachesthekubeletAPI",
+              "shortDescription": {
+                "text": "nodes/proxy reaches the kubelet API"
+              },
+              "fullDescription": {
+                "text": "The nodes/proxy subresource forwards requests to the kubelet on that node. The kubelet API can list every pod on the node, read their logs, and run commands inside them - so this permission is equivalent to exec access on every workload scheduled there, and to their ServiceAccount tokens."
+              },
+              "help": {
+                "text": "The nodes/proxy subresource forwards requests to the kubelet on that node. The kubelet API can list every pod on the node, read their logs, and run commands inside them - so this permission is equivalent to exec access on every workload scheduled there, and to their ServiceAccount tokens.\n\nRemediation: Remove the nodes/proxy grant. Metrics collectors should scrape the metrics endpoint directly or use the metrics API rather than proxying through the kubelet.\n\nFalse positives: Some older monitoring stacks request it for kubelet metrics. Modern equivalents use metrics.k8s.io and do not need it.",
+                "markdown": "The nodes/proxy subresource forwards requests to the kubelet on that node. The kubelet API can list every pod on the node, read their logs, and run commands inside them - so this permission is equivalent to exec access on every workload scheduled there, and to their ServiceAccount tokens.\n\n**Remediation.** Remove the nodes/proxy grant. Metrics collectors should scrape the metrics endpoint directly or use the metrics API rather than proxying through the kubelet.\n\n**False positives.** Some older monitoring stacks request it for kubelet metrics. Modern equivalents use metrics.k8s.io and do not need it."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "escalation"
+                ],
+                "security-severity": "9.5",
+                "family": "escalation",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "E11",
+              "name": "[REDACTED]",
+              "shortDescription": {
+                "text": "CertificateSigningRequest approval mints arbitrary identities"
+              },
+              "fullDescription": {
+                "text": "A subject that can create a CertificateSigningRequest and approve it can obtain a client certificate for any username and any group - including the system:masters group, whose members bypass RBAC entirely."
+              },
+              "help": {
+                "text": "A subject that can create a CertificateSigningRequest and approve it can obtain a client certificate for any username and any group - including the system:masters group, whose members bypass RBAC entirely.\n\nRemediation: Separate creation from approval, and restrict the approval grant to the specific signers a controller must handle using resourceNames on signers.\n\nFalse positives: Certificate controllers and node-bootstrap components legitimately hold parts of this. Confidence is lowered when only one half of the create/approve pair is present.",
+                "markdown": "A subject that can create a CertificateSigningRequest and approve it can obtain a client certificate for any username and any group - including the system:masters group, whose members bypass RBAC entirely.\n\n**Remediation.** Separate creation from approval, and restrict the approval grant to the specific signers a controller must handle using resourceNames on signers.\n\n**False positives.** Certificate controllers and node-bootstrap components legitimately hold parts of this. Confidence is lowered when only one half of the create/approve pair is present."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "escalation"
+                ],
+                "security-severity": "9.5",
+                "family": "escalation",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "E12",
+              "name": "[REDACTED]",
+              "shortDescription": {
+                "text": "Admission webhook control intercepts every API request"
+              },
+              "fullDescription": {
+                "text": "A MutatingWebhookConfiguration is consulted on every matching write to the API server, and may rewrite the object. A subject that can create or modify one can read every Secret as it is written and inject changes into any resource, including RBAC."
+              },
+              "help": {
+                "text": "A MutatingWebhookConfiguration is consulted on every matching write to the API server, and may rewrite the object. A subject that can create or modify one can read every Secret as it is written and inject changes into any resource, including RBAC.\n\nRemediation: Remove webhook-configuration write access from workload identities. Where a controller must manage its own webhook, narrow the rule with resourceNames to that one configuration.\n\nFalse positives: Cert-manager, service meshes and operator frameworks legitimately manage their own webhook configurations; a rule narrowed by resourceNames is much weaker evidence.",
+                "markdown": "A MutatingWebhookConfiguration is consulted on every matching write to the API server, and may rewrite the object. A subject that can create or modify one can read every Secret as it is written and inject changes into any resource, including RBAC.\n\n**Remediation.** Remove webhook-configuration write access from workload identities. Where a controller must manage its own webhook, narrow the rule with resourceNames to that one configuration.\n\n**False positives.** Cert-manager, service meshes and operator frameworks legitimately manage their own webhook configurations; a rule narrowed by resourceNames is much weaker evidence."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "escalation"
+                ],
+                "security-severity": "9.5",
+                "family": "escalation",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "E13",
+              "name": "Provideridentity-mappingConfigMapiswritable",
+              "shortDescription": {
+                "text": "Provider identity-mapping ConfigMap is writable"
+              },
+              "fullDescription": {
+                "text": "On managed clusters the cloud provider's authenticator maps external identities to Kubernetes users and groups through a ConfigMap in kube-system - the aws-auth ConfigMap on EKS is the widely-documented example. Write access to it maps an arbitrary cloud identity into any group, including system:masters."
+              },
+              "help": {
+                "text": "On managed clusters the cloud provider's authenticator maps external identities to Kubernetes users and groups through a ConfigMap in kube-system - the aws-auth ConfigMap on EKS is the widely-documented example. Write access to it maps an arbitrary cloud identity into any group, including system:masters.\n\nRemediation: Remove write access to kube-system ConfigMaps. Manage the identity mapping through the provider's own API (EKS access entries, or the equivalent) rather than by editing a ConfigMap.\n\nFalse positives: Only applies on providers that use a ConfigMap for identity mapping. Bastion cannot tell which provider a manifest set targets, so confidence is MEDIUM and the justification states the precondition.",
+                "markdown": "On managed clusters the cloud provider's authenticator maps external identities to Kubernetes users and groups through a ConfigMap in kube-system - the aws-auth ConfigMap on EKS is the widely-documented example. Write access to it maps an arbitrary cloud identity into any group, including system:masters.\n\n**Remediation.** Remove write access to kube-system ConfigMaps. Manage the identity mapping through the provider's own API (EKS access entries, or the equivalent) rather than by editing a ConfigMap.\n\n**False positives.** Only applies on providers that use a ConfigMap for identity mapping. Bastion cannot tell which provider a manifest set targets, so confidence is MEDIUM and the justification states the precondition."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "escalation"
+                ],
+                "security-severity": "9.5",
+                "family": "escalation",
+                "precision": "medium"
+              }
+            },
+            {
+              "id": "E14",
+              "name": "[REDACTED]",
+              "shortDescription": {
+                "text": "PersistentVolume creation can mount the node filesystem"
+              },
+              "fullDescription": {
+                "text": "PersistentVolumes are cluster-scoped and may specify a hostPath backend. A subject that can create one, and can also cause a pod to bind it, reads and writes the node filesystem regardless of any pod-level hostPath restriction."
+              },
+              "help": {
+                "text": "PersistentVolumes are cluster-scoped and may specify a hostPath backend. A subject that can create one, and can also cause a pod to bind it, reads and writes the node filesystem regardless of any pod-level hostPath restriction.\n\nRemediation: Remove PersistentVolume create rights and provision storage through a StorageClass and dynamic provisioning instead.\n\nFalse positives: Storage operators create PersistentVolumes as their normal function. The escalation also requires the ability to schedule a pod that binds the volume, which Bastion checks for and states in the justification.",
+                "markdown": "PersistentVolumes are cluster-scoped and may specify a hostPath backend. A subject that can create one, and can also cause a pod to bind it, reads and writes the node filesystem regardless of any pod-level hostPath restriction.\n\n**Remediation.** Remove PersistentVolume create rights and provision storage through a StorageClass and dynamic provisioning instead.\n\n**False positives.** Storage operators create PersistentVolumes as their normal function. The escalation also requires the ability to schedule a pod that binds the volume, which Bastion checks for and states in the justification."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "escalation"
+                ],
+                "security-severity": "8.0",
+                "family": "escalation",
+                "precision": "medium"
+              }
+            },
+            {
+              "id": "P1",
+              "name": "Privilegedcontainer",
+              "shortDescription": {
+                "text": "Privileged container"
+              },
+              "fullDescription": {
+                "text": "privileged: true disables essentially every container isolation boundary. A process in the container can access host devices and, in practice, the host itself."
+              },
+              "help": {
+                "text": "privileged: true disables essentially every container isolation boundary. A process in the container can access host devices and, in practice, the host itself.\n\nRemediation: Set securityContext.privileged: false and add only the specific capabilities the workload needs.\n\nFalse positives: A small number of workloads (CNI plugins, storage drivers, node agents) genuinely require it. Those should be identifiable by name and reviewed rather than ignored.",
+                "markdown": "privileged: true disables essentially every container isolation boundary. A process in the container can access host devices and, in practice, the host itself.\n\n**Remediation.** Set securityContext.privileged: false and add only the specific capabilities the workload needs.\n\n**False positives.** A small number of workloads (CNI plugins, storage drivers, node agents) genuinely require it. Those should be identifiable by name and reviewed rather than ignored."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "podsec"
+                ],
+                "security-severity": "9.5",
+                "family": "podsec",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "P2",
+              "name": "Hostnamespacesharing",
+              "shortDescription": {
+                "text": "Host namespace sharing"
+              },
+              "fullDescription": {
+                "text": "hostPID, hostIPC and hostNetwork place the pod in the host's process, IPC or network namespace, removing the isolation those namespaces provide. shareProcessNamespace does the same between the containers of one pod, exposing each container's process list, /proc and mounted secrets to its siblings."
+              },
+              "help": {
+                "text": "hostPID, hostIPC and hostNetwork place the pod in the host's process, IPC or network namespace, removing the isolation those namespaces provide. shareProcessNamespace does the same between the containers of one pod, exposing each container's process list, /proc and mounted secrets to its siblings.\n\nRemediation: Remove the host namespace flags. Where host networking is needed for a port, use a NodePort or hostPort for that port only.\n\nFalse positives: Node-level agents and some ingress controllers use hostNetwork legitimately.",
+                "markdown": "hostPID, hostIPC and hostNetwork place the pod in the host's process, IPC or network namespace, removing the isolation those namespaces provide. shareProcessNamespace does the same between the containers of one pod, exposing each container's process list, /proc and mounted secrets to its siblings.\n\n**Remediation.** Remove the host namespace flags. Where host networking is needed for a port, use a NodePort or hostPort for that port only.\n\n**False positives.** Node-level agents and some ingress controllers use hostNetwork legitimately."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "podsec"
+                ],
+                "security-severity": "8.0",
+                "family": "podsec",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "P3",
+              "name": "hostPathvolumemount",
+              "shortDescription": {
+                "text": "hostPath volume mount"
+              },
+              "fullDescription": {
+                "text": "A hostPath volume mounts part of the node filesystem into the pod. Mounting a sensitive path - the root, a container runtime socket, /proc, /var/log or the kubelet directory - makes the node reachable from inside the container. /var/log matters because the kubelet serves files from it and follows symlinks, so write access there yields arbitrary reads of the host filesystem."
+              },
+              "help": {
+                "text": "A hostPath volume mounts part of the node filesystem into the pod. Mounting a sensitive path - the root, a container runtime socket, /proc, /var/log or the kubelet directory - makes the node reachable from inside the container. /var/log matters because the kubelet serves files from it and follows symlinks, so write access there yields arbitrary reads of the host filesystem.\n\nRemediation: Replace the hostPath with a PersistentVolumeClaim, a ConfigMap or an emptyDir. If a host path is genuinely required, mount the narrowest possible subdirectory read-only.\n\nFalse positives: Log shippers and monitoring agents commonly mount host paths. The path itself determines severity: /var/log is not /var/run/docker.sock.",
+                "markdown": "A hostPath volume mounts part of the node filesystem into the pod. Mounting a sensitive path - the root, a container runtime socket, /proc, /var/log or the kubelet directory - makes the node reachable from inside the container. /var/log matters because the kubelet serves files from it and follows symlinks, so write access there yields arbitrary reads of the host filesystem.\n\n**Remediation.** Replace the hostPath with a PersistentVolumeClaim, a ConfigMap or an emptyDir. If a host path is genuinely required, mount the narrowest possible subdirectory read-only.\n\n**False positives.** Log shippers and monitoring agents commonly mount host paths. The path itself determines severity: /var/log is not /var/run/docker.sock."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "podsec"
+                ],
+                "security-severity": "8.0",
+                "family": "podsec",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "P4",
+              "name": "Privilegeescalationnotprevented",
+              "shortDescription": {
+                "text": "Privilege escalation not prevented"
+              },
+              "fullDescription": {
+                "text": "allowPrivilegeEscalation defaults to true, which permits setuid binaries to gain privileges beyond the parent process. Without runAsNonRoot the container also starts as UID 0 unless the image says otherwise."
+              },
+              "help": {
+                "text": "allowPrivilegeEscalation defaults to true, which permits setuid binaries to gain privileges beyond the parent process. Without runAsNonRoot the container also starts as UID 0 unless the image says otherwise.\n\nRemediation: Set allowPrivilegeEscalation: false and runAsNonRoot: true, with an explicit runAsUser.\n\nFalse positives: Images that legitimately need to drop from root at start-up will need runAsUser set rather than runAsNonRoot removed.",
+                "markdown": "allowPrivilegeEscalation defaults to true, which permits setuid binaries to gain privileges beyond the parent process. Without runAsNonRoot the container also starts as UID 0 unless the image says otherwise.\n\n**Remediation.** Set allowPrivilegeEscalation: false and runAsNonRoot: true, with an explicit runAsUser.\n\n**False positives.** Images that legitimately need to drop from root at start-up will need runAsUser set rather than runAsNonRoot removed."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "podsec"
+                ],
+                "security-severity": "5.0",
+                "family": "podsec",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "P5",
+              "name": "Dangerousorundroppedcapabilities",
+              "shortDescription": {
+                "text": "Dangerous or undropped capabilities"
+              },
+              "fullDescription": {
+                "text": "Added Linux capabilities such as SYS_ADMIN, SYS_PTRACE or NET_ADMIN restore powers the container runtime removed on purpose. Not dropping ALL leaves the default set in place."
+              },
+              "help": {
+                "text": "Added Linux capabilities such as SYS_ADMIN, SYS_PTRACE or NET_ADMIN restore powers the container runtime removed on purpose. Not dropping ALL leaves the default set in place.\n\nRemediation: Drop ALL capabilities and add back only the specific ones required, e.g. NET_BIND_SERVICE.\n\nFalse positives: NET_RAW is on by default in many older manifests; SYS_PTRACE appears in legitimate debugging sidecars.",
+                "markdown": "Added Linux capabilities such as SYS_ADMIN, SYS_PTRACE or NET_ADMIN restore powers the container runtime removed on purpose. Not dropping ALL leaves the default set in place.\n\n**Remediation.** Drop ALL capabilities and add back only the specific ones required, e.g. NET_BIND_SERVICE.\n\n**False positives.** NET_RAW is on by default in many older manifests; SYS_PTRACE appears in legitimate debugging sidecars."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "podsec"
+                ],
+                "security-severity": "8.0",
+                "family": "podsec",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "P6",
+              "name": "Writablerootfilesystem",
+              "shortDescription": {
+                "text": "Writable root filesystem"
+              },
+              "fullDescription": {
+                "text": "A writable root filesystem lets a process that gains execution persist tooling inside the container and modify application code in place."
+              },
+              "help": {
+                "text": "A writable root filesystem lets a process that gains execution persist tooling inside the container and modify application code in place.\n\nRemediation: Set readOnlyRootFilesystem: true and mount an emptyDir for any path the process must write to.\n\nFalse positives: Many applications write to their own directories and need a targeted emptyDir before this can be enabled. Low severity on its own.",
+                "markdown": "A writable root filesystem lets a process that gains execution persist tooling inside the container and modify application code in place.\n\n**Remediation.** Set readOnlyRootFilesystem: true and mount an emptyDir for any path the process must write to.\n\n**False positives.** Many applications write to their own directories and need a targeted emptyDir before this can be enabled. Low severity on its own."
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "podsec"
+                ],
+                "security-severity": "3.0",
+                "family": "podsec",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "P7",
+              "name": "ServiceAccounttokenmountedunnecessarily",
+              "shortDescription": {
+                "text": "ServiceAccount token mounted unnecessarily"
+              },
+              "fullDescription": {
+                "text": "automountServiceAccountToken defaults to true, so every pod carries a usable API credential whether or not it calls the API. That token is what an attacker inside the container picks up first."
+              },
+              "help": {
+                "text": "automountServiceAccountToken defaults to true, so every pod carries a usable API credential whether or not it calls the API. That token is what an attacker inside the container picks up first.\n\nRemediation: Set automountServiceAccountToken: false on the pod spec (or the ServiceAccount) for workloads that do not call the Kubernetes API.\n\nFalse positives: Bastion cannot tell from a manifest whether the workload calls the API. Confidence is MEDIUM and the rule is loudest when the mounted account also holds permissions.",
+                "markdown": "automountServiceAccountToken defaults to true, so every pod carries a usable API credential whether or not it calls the API. That token is what an attacker inside the container picks up first.\n\n**Remediation.** Set automountServiceAccountToken: false on the pod spec (or the ServiceAccount) for workloads that do not call the Kubernetes API.\n\n**False positives.** Bastion cannot tell from a manifest whether the workload calls the API. Confidence is MEDIUM and the rule is loudest when the mounted account also holds permissions."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "podsec"
+                ],
+                "security-severity": "5.0",
+                "family": "podsec",
+                "precision": "medium"
+              }
+            },
+            {
+              "id": "P8",
+              "name": "Missingresourcelimits",
+              "shortDescription": {
+                "text": "Missing resource limits"
+              },
+              "fullDescription": {
+                "text": "A container without CPU and memory limits can consume a node's capacity and evict its neighbours."
+              },
+              "help": {
+                "text": "A container without CPU and memory limits can consume a node's capacity and evict its neighbours.\n\nRemediation: Set resources.limits.cpu and resources.limits.memory, or apply a LimitRange to the namespace.\n\nFalse positives: Some clusters set defaults through a LimitRange that is not in the scanned manifests.",
+                "markdown": "A container without CPU and memory limits can consume a node's capacity and evict its neighbours.\n\n**Remediation.** Set resources.limits.cpu and resources.limits.memory, or apply a LimitRange to the namespace.\n\n**False positives.** Some clusters set defaults through a LimitRange that is not in the scanned manifests."
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "podsec"
+                ],
+                "security-severity": "3.0",
+                "family": "podsec",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "N1",
+              "name": "NamespacehasworkloadsbutnoNetworkPolicy",
+              "shortDescription": {
+                "text": "Namespace has workloads but no NetworkPolicy"
+              },
+              "fullDescription": {
+                "text": "Kubernetes networking is default-allow. Until a NetworkPolicy selects a pod, every pod in the cluster can open a connection to it, so a foothold anywhere is a foothold everywhere."
+              },
+              "help": {
+                "text": "Kubernetes networking is default-allow. Until a NetworkPolicy selects a pod, every pod in the cluster can open a connection to it, so a foothold anywhere is a foothold everywhere.\n\nRemediation: Add a default-deny NetworkPolicy selecting all pods in the namespace, then allow the specific flows the applications need.\n\nFalse positives: Some clusters manage policy through a service mesh or a CNI-specific resource that is not a NetworkPolicy, or keep policies in a separate repository from workloads.",
+                "markdown": "Kubernetes networking is default-allow. Until a NetworkPolicy selects a pod, every pod in the cluster can open a connection to it, so a foothold anywhere is a foothold everywhere.\n\n**Remediation.** Add a default-deny NetworkPolicy selecting all pods in the namespace, then allow the specific flows the applications need.\n\n**False positives.** Some clusters manage policy through a service mesh or a CNI-specific resource that is not a NetworkPolicy, or keep policies in a separate repository from workloads."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "isolation"
+                ],
+                "security-severity": "5.0",
+                "family": "isolation",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "N2",
+              "name": "NetworkPolicyadmitsalltraffic",
+              "shortDescription": {
+                "text": "NetworkPolicy admits all traffic"
+              },
+              "fullDescription": {
+                "text": "An ingress rule with an empty or absent from clause admits every pod in the cluster, which makes the policy's existence misleading rather than protective."
+              },
+              "help": {
+                "text": "An ingress rule with an empty or absent from clause admits every pod in the cluster, which makes the policy's existence misleading rather than protective.\n\nRemediation: Replace the empty selector with the specific podSelector or namespaceSelector the workload needs to accept traffic from.\n\nFalse positives: A deliberate allow-all for a public-facing ingress controller is legitimate; the policy is then documentation rather than a control.",
+                "markdown": "An ingress rule with an empty or absent from clause admits every pod in the cluster, which makes the policy's existence misleading rather than protective.\n\n**Remediation.** Replace the empty selector with the specific podSelector or namespaceSelector the workload needs to accept traffic from.\n\n**False positives.** A deliberate allow-all for a public-facing ingress controller is legitimate; the policy is then documentation rather than a control."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "isolation"
+                ],
+                "security-severity": "5.0",
+                "family": "isolation",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "N3",
+              "name": "Noegressrestriction",
+              "shortDescription": {
+                "text": "No egress restriction"
+              },
+              "fullDescription": {
+                "text": "Without an egress policy a compromised pod can reach any internal service and any external host, which is the difference between an incident and an exfiltration."
+              },
+              "help": {
+                "text": "Without an egress policy a compromised pod can reach any internal service and any external host, which is the difference between an incident and an exfiltration.\n\nRemediation: Add an egress policy allowing only DNS plus the specific destinations the workload needs.\n\nFalse positives: Egress policy is operationally demanding and many teams accept this risk knowingly. Low severity, MEDIUM confidence.",
+                "markdown": "Without an egress policy a compromised pod can reach any internal service and any external host, which is the difference between an incident and an exfiltration.\n\n**Remediation.** Add an egress policy allowing only DNS plus the specific destinations the workload needs.\n\n**False positives.** Egress policy is operationally demanding and many teams accept this risk knowingly. Low severity, MEDIUM confidence."
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "isolation"
+                ],
+                "security-severity": "3.0",
+                "family": "isolation",
+                "precision": "medium"
+              }
+            },
+            {
+              "id": "H1",
+              "name": "Wildcardverbsorresourcesinarole",
+              "shortDescription": {
+                "text": "Wildcard verbs or resources in a role"
+              },
+              "fullDescription": {
+                "text": "A rule using * for verbs or resources grants everything in that dimension, including permissions that did not exist when the role was written."
+              },
+              "help": {
+                "text": "A rule using * for verbs or resources grants everything in that dimension, including permissions that did not exist when the role was written.\n\nRemediation: Enumerate the verbs and resources the workload actually uses. Wildcards are how roles silently acquire new powers on cluster upgrade.\n\nFalse positives: Built-in system roles use wildcards by design and are excluded unless --ignore-system is disabled.",
+                "markdown": "A rule using * for verbs or resources grants everything in that dimension, including permissions that did not exist when the role was written.\n\n**Remediation.** Enumerate the verbs and resources the workload actually uses. Wildcards are how roles silently acquire new powers on cluster upgrade.\n\n**False positives.** Built-in system roles use wildcards by design and are excluded unless --ignore-system is disabled."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "hygiene"
+                ],
+                "security-severity": "8.0",
+                "family": "hygiene",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "H2",
+              "name": "cluster-adminboundtoanon-systemsubject",
+              "shortDescription": {
+                "text": "cluster-admin bound to a non-system subject"
+              },
+              "fullDescription": {
+                "text": "A binding to cluster-admin - or to any role granting * on * in all apiGroups - hands the subject the entire cluster with no escalation required."
+              },
+              "help": {
+                "text": "A binding to cluster-admin - or to any role granting * on * in all apiGroups - hands the subject the entire cluster with no escalation required.\n\nRemediation: Replace with a role granting only the permissions the subject needs. If a human genuinely needs cluster-admin, bind it to a named user rather than to a workload identity.\n\nFalse positives: Bootstrap and platform-team bindings will appear here and may be intentional. Intentional is not the same as safe.",
+                "markdown": "A binding to cluster-admin - or to any role granting * on * in all apiGroups - hands the subject the entire cluster with no escalation required.\n\n**Remediation.** Replace with a role granting only the permissions the subject needs. If a human genuinely needs cluster-admin, bind it to a named user rather than to a workload identity.\n\n**False positives.** Bootstrap and platform-team bindings will appear here and may be intentional. Intentional is not the same as safe."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "hygiene"
+                ],
+                "security-severity": "9.5",
+                "family": "hygiene",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "H3",
+              "name": "WorkloadrunsasthedefaultServiceAccount",
+              "shortDescription": {
+                "text": "Workload runs as the default ServiceAccount"
+              },
+              "fullDescription": {
+                "text": "The default ServiceAccount is shared by every workload in the namespace that does not name its own, so any permission granted to it is granted to all of them, and no audit log can tell them apart."
+              },
+              "help": {
+                "text": "The default ServiceAccount is shared by every workload in the namespace that does not name its own, so any permission granted to it is granted to all of them, and no audit log can tell them apart.\n\nRemediation: Create a dedicated ServiceAccount per workload and set serviceAccountName. If the workload needs no API access, also set automountServiceAccountToken: false.\n\nFalse positives: Harmless in a namespace where the default account holds no permissions - which is why this is MEDIUM and rises only when the account is on a path.",
+                "markdown": "The default ServiceAccount is shared by every workload in the namespace that does not name its own, so any permission granted to it is granted to all of them, and no audit log can tell them apart.\n\n**Remediation.** Create a dedicated ServiceAccount per workload and set serviceAccountName. If the workload needs no API access, also set automountServiceAccountToken: false.\n\n**False positives.** Harmless in a namespace where the default account holds no permissions - which is why this is MEDIUM and rises only when the account is on a path."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "hygiene"
+                ],
+                "security-severity": "5.0",
+                "family": "hygiene",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "H4",
+              "name": "[REDACTED]",
+              "shortDescription": {
+                "text": "Binding references a resource that does not exist"
+              },
+              "fullDescription": {
+                "text": "A binding whose roleRef or subject is not present in the scanned manifests grants nothing, or grants something Bastion cannot see. Either way it is drift."
+              },
+              "help": {
+                "text": "A binding whose roleRef or subject is not present in the scanned manifests grants nothing, or grants something Bastion cannot see. Either way it is drift.\n\nRemediation: Delete the dead binding, or add the missing Role/ServiceAccount to the manifest set so the grant is reviewable.\n\nFalse positives: Very common when scanning a subdirectory: the referenced role often lives in another file that was not part of the scan path.",
+                "markdown": "A binding whose roleRef or subject is not present in the scanned manifests grants nothing, or grants something Bastion cannot see. Either way it is drift.\n\n**Remediation.** Delete the dead binding, or add the missing Role/ServiceAccount to the manifest set so the grant is reviewable.\n\n**False positives.** Very common when scanning a subdirectory: the referenced role often lives in another file that was not part of the scan path."
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "hygiene"
+                ],
+                "security-severity": "3.0",
+                "family": "hygiene",
+                "precision": "medium"
+              }
+            },
+            {
+              "id": "H5",
+              "name": "[REDACTED]",
+              "shortDescription": {
+                "text": "Anonymous or unauthenticated subject granted permissions"
+              },
+              "fullDescription": {
+                "text": "system:anonymous and system:unauthenticated cover every request that arrives without credentials. Any permission granted to them is granted to the entire network."
+              },
+              "help": {
+                "text": "system:anonymous and system:unauthenticated cover every request that arrives without credentials. Any permission granted to them is granted to the entire network.\n\nRemediation: Remove the binding. If unauthenticated discovery is required, bind only system:public-info-viewer.\n\nFalse positives: Bindings to system:public-info-viewer and system:discovery are the intended configuration and are not reported.",
+                "markdown": "system:anonymous and system:unauthenticated cover every request that arrives without credentials. Any permission granted to them is granted to the entire network.\n\n**Remediation.** Remove the binding. If unauthenticated discovery is required, bind only system:public-info-viewer.\n\n**False positives.** Bindings to system:public-info-viewer and system:discovery are the intended configuration and are not reported."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "hygiene"
+                ],
+                "security-severity": "9.5",
+                "family": "hygiene",
+                "precision": "high"
+              }
+            },
+            {
+              "id": "L1",
+              "name": "Manifestcouldnotbeparsed",
+              "shortDescription": {
+                "text": "Manifest could not be parsed"
+              },
+              "fullDescription": {
+                "text": "A file in the scan path could not be parsed, so anything it declares is missing from the privilege graph. Unparsed files are blind spots."
+              },
+              "help": {
+                "text": "A file in the scan path could not be parsed, so anything it declares is missing from the privilege graph. Unparsed files are blind spots.\n\nRemediation: Fix the YAML/JSON syntax or exclude the file from the scan path.\n\nFalse positives: Files containing unrendered Helm templates are skipped with a warning rather than reported here.",
+                "markdown": "A file in the scan path could not be parsed, so anything it declares is missing from the privilege graph. Unparsed files are blind spots.\n\n**Remediation.** Fix the YAML/JSON syntax or exclude the file from the scan path.\n\n**False positives.** Files containing unrendered Helm templates are skipped with a warning rather than reported here."
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              },
+              "properties": {
+                "tags": [
+                  "security",
+                  "kubernetes",
+                  "rbac",
+                  "loader"
+                ],
+                "security-severity": "3.0",
+                "family": "loader",
+                "precision": "high"
+              }
+            }
+          ]
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": true,
+          "commandLine": "bastion scan tests/fixtures/chain",
+          "endTimeUtc": "2026-01-01T00:00:00Z"
+        }
+      ],
+      "results": [
+        {
+          "ruleId": "E6",
+          "level": "error",
+          "message": {
+            "text": "[P0] Binding creation permits self-granted privilege: ServiceAccount core/controller-sa holds create on clusterrolebindings, rolebindings cluster-wide via ClusterRole rbac-provisioner via ClusterRoleBinding controller-manages-rbac. This resource is on an escalation path: ServiceAccount core/controller-sa -> cluster-admin. (1 step to cluster-admin.)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 144
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "bastionFindingId": "E6:ServiceAccount/core/controller-sa:chain.yaml:144"
+          },
+          "properties": {
+            "priority": "P0",
+            "severity": "CRITICAL",
+            "confidence": "MEDIUM",
+            "resource": "ClusterRoleBinding/controller-manages-rbac",
+            "onEscalationPath": true,
+            "crossLinked": false,
+            "escalationPath": {
+              "id": "Subject/ServiceAccount/core/controller-sa->CAN_BIND:ClusterAdmin/ClusterAdmin/*cluster*/cluster-admin",
+              "source": {
+                "id": "Subject/ServiceAccount/core/controller-sa",
+                "type": "Subject",
+                "kind": "ServiceAccount",
+                "name": "controller-sa",
+                "namespace": "core",
+                "label": "ServiceAccount core/controller-sa"
+              },
+              "terminal": {
+                "id": "ClusterAdmin/ClusterAdmin/*cluster*/cluster-admin",
+                "type": "ClusterAdmin",
+                "kind": "ClusterAdmin",
+                "name": "cluster-admin",
+                "namespace": null,
+                "label": "cluster-admin"
+              },
+              "length": 1,
+              "confidence": "MEDIUM",
+              "summary": "ServiceAccount core/controller-sa -> cluster-admin (1 step)",
+              "edges": [
+                {
+                  "from": {
+                    "id": "Subject/ServiceAccount/core/controller-sa",
+                    "type": "Subject",
+                    "kind": "ServiceAccount",
+                    "name": "controller-sa",
+                    "namespace": "core",
+                    "label": "ServiceAccount core/controller-sa"
+                  },
+                  "to": {
+                    "id": "ClusterAdmin/ClusterAdmin/*cluster*/cluster-admin",
+                    "type": "ClusterAdmin",
+                    "kind": "ClusterAdmin",
+                    "name": "cluster-admin",
+                    "namespace": null,
+                    "label": "cluster-admin"
+                  },
+                  "edgeType": "CAN_BIND",
+                  "justification": "ServiceAccount core/controller-sa can create clusterrolebindings.rbac.authorization.k8s.io, create rolebindings.rbac.authorization.k8s.io cluster-wide, granted by ClusterRole rbac-provisioner via ClusterRoleBinding controller-manages-rbac. A ClusterRoleBinding may reference any ClusterRole, including cluster-admin, so the subject can grant itself the whole cluster. Kubernetes' privilege-escalation prevention refuses a binding that grants permissions the subject does not already hold, unless the subject also has the escalate verb; confirm whether that check applies here.",
+                  "confidence": "MEDIUM",
+                  "ruleId": "E6",
+                  "evidence": {
+                    "file": "chain.yaml",
+                    "line": 144,
+                    "resourceRef": "ClusterRoleBinding/controller-manages-rbac"
+                  }
+                }
+              ]
+            }
+          },
+          "ruleIndex": 5,
+          "relatedLocations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 144
+                }
+              },
+              "message": {
+                "text": "Step 1 (CAN_BIND): ServiceAccount core/controller-sa can create clusterrolebindings.rbac.authorization.k8s.io, create rolebindings.rbac.authorization.k8s.io cluster-wide, granted by ClusterRole rbac-provisioner via ClusterRoleBinding controller-manages-rbac. A ClusterRoleBinding may reference any ClusterRole, including cluster-admin, so the subject can grant itself the whole cluster. Kubernetes' privilege-escalation prevention refuses a binding that grants permissions the subject does not already hold, unless the subject also has the escalate verb; confirm whether that check applies here."
+              },
+              "id": 1
+            }
+          ]
+        },
+        {
+          "ruleId": "P7",
+          "level": "warning",
+          "message": {
+            "text": "[P0] ServiceAccount token mounted unnecessarily: Deployment core/controller does not set automountServiceAccountToken: false, so every container mounts the API token of ServiceAccount core/controller-sa. That account holds RBAC permissions, so the token is a usable credential. This resource is on an escalation path: ServiceAccount app/debugger -> Deployment core/controller -> ServiceAccount core/controller-sa -> cluster-admin. (3 steps to cluster-admin.)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 115
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "bastionFindingId": "P7:Deployment/core/controller:chain.yaml:115"
+          },
+          "properties": {
+            "priority": "P0",
+            "severity": "MEDIUM",
+            "confidence": "MEDIUM",
+            "resource": "Deployment/core/controller",
+            "onEscalationPath": true,
+            "crossLinked": false,
+            "escalationPath": {
+              "id": "Subject/ServiceAccount/app/debugger->CAN_EXEC:Workload/Deployment/core/controller->RUNS_AS:Subject/ServiceAccount/core/controller-sa->CAN_BIND:ClusterAdmin/ClusterAdmin/*cluster*/cluster-admin",
+              "source": {
+                "id": "Subject/ServiceAccount/app/debugger",
+                "type": "Subject",
+                "kind": "ServiceAccount",
+                "name": "debugger",
+                "namespace": "app",
+                "label": "ServiceAccount app/debugger"
+              },
+              "terminal": {
+                "id": "ClusterAdmin/ClusterAdmin/*cluster*/cluster-admin",
+                "type": "ClusterAdmin",
+                "kind": "ClusterAdmin",
+                "name": "cluster-admin",
+                "namespace": null,
+                "label": "cluster-admin"
+              },
+              "length": 3,
+              "confidence": "MEDIUM",
+              "summary": "ServiceAccount app/debugger -> Deployment core/controller -> ServiceAccount core/controller-sa -> cluster-admin (3 steps)",
+              "edges": [
+                {
+                  "from": {
+                    "id": "Subject/ServiceAccount/app/debugger",
+                    "type": "Subject",
+                    "kind": "ServiceAccount",
+                    "name": "debugger",
+                    "namespace": "app",
+                    "label": "ServiceAccount app/debugger"
+                  },
+                  "to": {
+                    "id": "Workload/Deployment/core/controller",
+                    "type": "Workload",
+                    "kind": "Deployment",
+                    "name": "controller",
+                    "namespace": "core",
+                    "label": "Deployment core/controller"
+                  },
+                  "edgeType": "CAN_EXEC",
+                  "justification": "ServiceAccount app/debugger can create pods/attach, create pods/exec, get pods/attach, get pods/exec in namespace core, granted by ClusterRole pod-execer via ClusterRoleBinding debugger-can-exec. Executing a process inside Deployment core/controller gives that process the pod's mounted ServiceAccount token and every secret the pod mounts, transferring the pod's identity to the subject.",
+                  "confidence": "HIGH",
+                  "ruleId": "E3",
+                  "evidence": {
+                    "file": "chain.yaml",
+                    "line": 84,
+                    "resourceRef": "ClusterRoleBinding/debugger-can-exec"
+                  }
+                },
+                {
+                  "from": {
+                    "id": "Workload/Deployment/core/controller",
+                    "type": "Workload",
+                    "kind": "Deployment",
+                    "name": "controller",
+                    "namespace": "core",
+                    "label": "Deployment core/controller"
+                  },
+                  "to": {
+                    "id": "Subject/ServiceAccount/core/controller-sa",
+                    "type": "Subject",
+                    "kind": "ServiceAccount",
+                    "name": "controller-sa",
+                    "namespace": "core",
+                    "label": "ServiceAccount core/controller-sa"
+                  },
+                  "edgeType": "RUNS_AS",
+                  "justification": "Deployment core/controller runs its pods as ServiceAccount core/controller-sa, and projects that account's API token into every container at /var/run/secrets/kubernetes.io/serviceaccount/token. Code executing in this workload can therefore call the Kubernetes API as that account.",
+                  "confidence": "HIGH",
+                  "ruleId": "E8",
+                  "evidence": {
+                    "file": "chain.yaml",
+                    "line": 115,
+                    "resourceRef": "Deployment/core/controller"
+                  }
+                },
+                {
+                  "from": {
+                    "id": "Subject/ServiceAccount/core/controller-sa",
+                    "type": "Subject",
+                    "kind": "ServiceAccount",
+                    "name": "controller-sa",
+                    "namespace": "core",
+                    "label": "ServiceAccount core/controller-sa"
+                  },
+                  "to": {
+                    "id": "ClusterAdmin/ClusterAdmin/*cluster*/cluster-admin",
+                    "type": "ClusterAdmin",
+                    "kind": "ClusterAdmin",
+                    "name": "cluster-admin",
+                    "namespace": null,
+                    "label": "cluster-admin"
+                  },
+                  "edgeType": "CAN_BIND",
+                  "justification": "ServiceAccount core/controller-sa can create clusterrolebindings.rbac.authorization.k8s.io, create rolebindings.rbac.authorization.k8s.io cluster-wide, granted by ClusterRole rbac-provisioner via ClusterRoleBinding controller-manages-rbac. A ClusterRoleBinding may reference any ClusterRole, including cluster-admin, so the subject can grant itself the whole cluster. Kubernetes' privilege-escalation prevention refuses a binding that grants permissions the subject does not already hold, unless the subject also has the escalate verb; confirm whether that check applies here.",
+                  "confidence": "MEDIUM",
+                  "ruleId": "E6",
+                  "evidence": {
+                    "file": "chain.yaml",
+                    "line": 144,
+                    "resourceRef": "ClusterRoleBinding/controller-manages-rbac"
+                  }
+                }
+              ]
+            }
+          },
+          "ruleIndex": 20,
+          "relatedLocations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 84
+                }
+              },
+              "message": {
+                "text": "Step 1 (CAN_EXEC): ServiceAccount app/debugger can create pods/attach, create pods/exec, get pods/attach, get pods/exec in namespace core, granted by ClusterRole pod-execer via ClusterRoleBinding debugger-can-exec. Executing a process inside Deployment core/controller gives that process the pod's mounted ServiceAccount token and every secret the pod mounts, transferring the pod's identity to the subject."
+              },
+              "id": 1
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 115
+                }
+              },
+              "message": {
+                "text": "Step 2 (RUNS_AS): Deployment core/controller runs its pods as ServiceAccount core/controller-sa, and projects that account's API token into every container at /var/run/secrets/kubernetes.io/serviceaccount/token. Code executing in this workload can therefore call the Kubernetes API as that account."
+              },
+              "id": 2
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 144
+                }
+              },
+              "message": {
+                "text": "Step 3 (CAN_BIND): ServiceAccount core/controller-sa can create clusterrolebindings.rbac.authorization.k8s.io, create rolebindings.rbac.authorization.k8s.io cluster-wide, granted by ClusterRole rbac-provisioner via ClusterRoleBinding controller-manages-rbac. A ClusterRoleBinding may reference any ClusterRole, including cluster-admin, so the subject can grant itself the whole cluster. Kubernetes' privilege-escalation prevention refuses a binding that grants permissions the subject does not already hold, unless the subject also has the escalate verb; confirm whether that check applies here."
+              },
+              "id": 3
+            }
+          ]
+        },
+        {
+          "ruleId": "E1",
+          "level": "error",
+          "message": {
+            "text": "[P1] Pod creation permits ServiceAccount takeover: ServiceAccount app/ci-runner can create pods namespace app via Role pod-creator via RoleBinding ci-runner-pods. That permission allows running a pod as any of 2 ServiceAccount(s) in scope, inheriting their permissions. This resource is on an escalation path: ServiceAccount app/ci-runner -> ServiceAccount app/debugger -> Deployment core/controller -> ServiceAccount core/controller-sa -> cluster-admin. (4 steps to cluster-admin.)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 57
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "bastionFindingId": "E1:ServiceAccount/app/ci-runner:chain.yaml:57"
+          },
+          "properties": {
+            "priority": "P1",
+            "severity": "HIGH",
+            "confidence": "HIGH",
+            "resource": "RoleBinding/app/ci-runner-pods",
+            "onEscalationPath": true,
+            "crossLinked": false,
+            "escalationPath": {
+              "id": "Subject/ServiceAccount/app/ci-runner->CAN_CREATE:Subject/ServiceAccount/app/debugger->CAN_EXEC:Workload/Deployment/core/controller->RUNS_AS:Subject/ServiceAccount/core/controller-sa->CAN_BIND:ClusterAdmin/ClusterAdmin/*cluster*/cluster-admin",
+              "source": {
+                "id": "Subject/ServiceAccount/app/ci-runner",
+                "type": "Subject",
+                "kind": "ServiceAccount",
+                "name": "ci-runner",
+                "namespace": "app",
+                "label": "ServiceAccount app/ci-runner"
+              },
+              "terminal": {
+                "id": "ClusterAdmin/ClusterAdmin/*cluster*/cluster-admin",
+                "type": "ClusterAdmin",
+                "kind": "ClusterAdmin",
+                "name": "cluster-admin",
+                "namespace": null,
+                "label": "cluster-admin"
+              },
+              "length": 4,
+              "confidence": "MEDIUM",
+              "summary": "ServiceAccount app/ci-runner -> ServiceAccount app/debugger -> Deployment core/controller -> ServiceAccount core/controller-sa -> cluster-admin (4 steps)",
+              "edges": [
+                {
+                  "from": {
+                    "id": "Subject/ServiceAccount/app/ci-runner",
+                    "type": "Subject",
+                    "kind": "ServiceAccount",
+                    "name": "ci-runner",
+                    "namespace": "app",
+                    "label": "ServiceAccount app/ci-runner"
+                  },
+                  "to": {
+                    "id": "Subject/ServiceAccount/app/debugger",
+                    "type": "Subject",
+                    "kind": "ServiceAccount",
+                    "name": "debugger",
+                    "namespace": "app",
+                    "label": "ServiceAccount app/debugger"
+                  },
+                  "edgeType": "CAN_CREATE",
+                  "justification": "ServiceAccount app/ci-runner can create pods in namespace app, granted by Role pod-creator via RoleBinding ci-runner-pods. A pod specification may name any ServiceAccount in its own namespace, so the subject can schedule a pod that runs as ServiceAccount app/debugger and use that account's projected API token - inheriting every permission it holds.",
+                  "confidence": "HIGH",
+                  "ruleId": "E1",
+                  "evidence": {
+                    "file": "chain.yaml",
+                    "line": 57,
+                    "resourceRef": "RoleBinding/app/ci-runner-pods"
+                  }
+                },
+                {
+                  "from": {
+                    "id": "Subject/ServiceAccount/app/debugger",
+                    "type": "Subject",
+                    "kind": "ServiceAccount",
+                    "name": "debugger",
+                    "namespace": "app",
+                    "label": "ServiceAccount app/debugger"
+                  },
+                  "to": {
+                    "id": "Workload/Deployment/core/controller",
+                    "type": "Workload",
+                    "kind": "Deployment",
+                    "name": "controller",
+                    "namespace": "core",
+                    "label": "Deployment core/controller"
+                  },
+                  "edgeType": "CAN_EXEC",
+                  "justification": "ServiceAccount app/debugger can create pods/attach, create pods/exec, get pods/attach, get pods/exec in namespace core, granted by ClusterRole pod-execer via ClusterRoleBinding debugger-can-exec. Executing a process inside Deployment core/controller gives that process the pod's mounted ServiceAccount token and every secret the pod mounts, transferring the pod's identity to the subject.",
+                  "confidence": "HIGH",
+                  "ruleId": "E3",
+                  "evidence": {
+                    "file": "chain.yaml",
+                    "line": 84,
+                    "resourceRef": "ClusterRoleBinding/debugger-can-exec"
+                  }
+                },
+                {
+                  "from": {
+                    "id": "Workload/Deployment/core/controller",
+                    "type": "Workload",
+                    "kind": "Deployment",
+                    "name": "controller",
+                    "namespace": "core",
+                    "label": "Deployment core/controller"
+                  },
+                  "to": {
+                    "id": "Subject/ServiceAccount/core/controller-sa",
+                    "type": "Subject",
+                    "kind": "ServiceAccount",
+                    "name": "controller-sa",
+                    "namespace": "core",
+                    "label": "ServiceAccount core/controller-sa"
+                  },
+                  "edgeType": "RUNS_AS",
+                  "justification": "Deployment core/controller runs its pods as ServiceAccount core/controller-sa, and projects that account's API token into every container at /var/run/secrets/kubernetes.io/serviceaccount/token. Code executing in this workload can therefore call the Kubernetes API as that account.",
+                  "confidence": "HIGH",
+                  "ruleId": "E8",
+                  "evidence": {
+                    "file": "chain.yaml",
+                    "line": 115,
+                    "resourceRef": "Deployment/core/controller"
+                  }
+                },
+                {
+                  "from": {
+                    "id": "Subject/ServiceAccount/core/controller-sa",
+                    "type": "Subject",
+                    "kind": "ServiceAccount",
+                    "name": "controller-sa",
+                    "namespace": "core",
+                    "label": "ServiceAccount core/controller-sa"
+                  },
+                  "to": {
+                    "id": "ClusterAdmin/ClusterAdmin/*cluster*/cluster-admin",
+                    "type": "ClusterAdmin",
+                    "kind": "ClusterAdmin",
+                    "name": "cluster-admin",
+                    "namespace": null,
+                    "label": "cluster-admin"
+                  },
+                  "edgeType": "CAN_BIND",
+                  "justification": "ServiceAccount core/controller-sa can create clusterrolebindings.rbac.authorization.k8s.io, create rolebindings.rbac.authorization.k8s.io cluster-wide, granted by ClusterRole rbac-provisioner via ClusterRoleBinding controller-manages-rbac. A ClusterRoleBinding may reference any ClusterRole, including cluster-admin, so the subject can grant itself the whole cluster. Kubernetes' privilege-escalation prevention refuses a binding that grants permissions the subject does not already hold, unless the subject also has the escalate verb; confirm whether that check applies here.",
+                  "confidence": "MEDIUM",
+                  "ruleId": "E6",
+                  "evidence": {
+                    "file": "chain.yaml",
+                    "line": 144,
+                    "resourceRef": "ClusterRoleBinding/controller-manages-rbac"
+                  }
+                }
+              ]
+            }
+          },
+          "ruleIndex": 0,
+          "relatedLocations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 57
+                }
+              },
+              "message": {
+                "text": "Step 1 (CAN_CREATE): ServiceAccount app/ci-runner can create pods in namespace app, granted by Role pod-creator via RoleBinding ci-runner-pods. A pod specification may name any ServiceAccount in its own namespace, so the subject can schedule a pod that runs as ServiceAccount app/debugger and use that account's projected API token - inheriting every permission it holds."
+              },
+              "id": 1
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 84
+                }
+              },
+              "message": {
+                "text": "Step 2 (CAN_EXEC): ServiceAccount app/debugger can create pods/attach, create pods/exec, get pods/attach, get pods/exec in namespace core, granted by ClusterRole pod-execer via ClusterRoleBinding debugger-can-exec. Executing a process inside Deployment core/controller gives that process the pod's mounted ServiceAccount token and every secret the pod mounts, transferring the pod's identity to the subject."
+              },
+              "id": 2
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 115
+                }
+              },
+              "message": {
+                "text": "Step 3 (RUNS_AS): Deployment core/controller runs its pods as ServiceAccount core/controller-sa, and projects that account's API token into every container at /var/run/secrets/kubernetes.io/serviceaccount/token. Code executing in this workload can therefore call the Kubernetes API as that account."
+              },
+              "id": 3
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 144
+                }
+              },
+              "message": {
+                "text": "Step 4 (CAN_BIND): ServiceAccount core/controller-sa can create clusterrolebindings.rbac.authorization.k8s.io, create rolebindings.rbac.authorization.k8s.io cluster-wide, granted by ClusterRole rbac-provisioner via ClusterRoleBinding controller-manages-rbac. A ClusterRoleBinding may reference any ClusterRole, including cluster-admin, so the subject can grant itself the whole cluster. Kubernetes' privilege-escalation prevention refuses a binding that grants permissions the subject does not already hold, unless the subject also has the escalate verb; confirm whether that check applies here."
+              },
+              "id": 4
+            }
+          ]
+        },
+        {
+          "ruleId": "E3",
+          "level": "error",
+          "message": {
+            "text": "[P1] Exec/attach into pods inherits their identity: ServiceAccount app/debugger can create pods/attach, create pods/exec, get pods/attach, get pods/exec cluster-wide via ClusterRole pod-execer via ClusterRoleBinding debugger-can-exec, inheriting the identity of any pod it execs into. This resource is on an escalation path: ServiceAccount app/debugger -> Deployment core/controller -> ServiceAccount core/controller-sa -> cluster-admin. (3 steps to cluster-admin.)"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 84
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "bastionFindingId": "E3:ServiceAccount/app/debugger:chain.yaml:84"
+          },
+          "properties": {
+            "priority": "P1",
+            "severity": "HIGH",
+            "confidence": "HIGH",
+            "resource": "ClusterRoleBinding/debugger-can-exec",
+            "onEscalationPath": true,
+            "crossLinked": false,
+            "escalationPath": {
+              "id": "Subject/ServiceAccount/app/debugger->CAN_EXEC:Workload/Deployment/core/controller->RUNS_AS:Subject/ServiceAccount/core/controller-sa->CAN_BIND:ClusterAdmin/ClusterAdmin/*cluster*/cluster-admin",
+              "source": {
+                "id": "Subject/ServiceAccount/app/debugger",
+                "type": "Subject",
+                "kind": "ServiceAccount",
+                "name": "debugger",
+                "namespace": "app",
+                "label": "ServiceAccount app/debugger"
+              },
+              "terminal": {
+                "id": "ClusterAdmin/ClusterAdmin/*cluster*/cluster-admin",
+                "type": "ClusterAdmin",
+                "kind": "ClusterAdmin",
+                "name": "cluster-admin",
+                "namespace": null,
+                "label": "cluster-admin"
+              },
+              "length": 3,
+              "confidence": "MEDIUM",
+              "summary": "ServiceAccount app/debugger -> Deployment core/controller -> ServiceAccount core/controller-sa -> cluster-admin (3 steps)",
+              "edges": [
+                {
+                  "from": {
+                    "id": "Subject/ServiceAccount/app/debugger",
+                    "type": "Subject",
+                    "kind": "ServiceAccount",
+                    "name": "debugger",
+                    "namespace": "app",
+                    "label": "ServiceAccount app/debugger"
+                  },
+                  "to": {
+                    "id": "Workload/Deployment/core/controller",
+                    "type": "Workload",
+                    "kind": "Deployment",
+                    "name": "controller",
+                    "namespace": "core",
+                    "label": "Deployment core/controller"
+                  },
+                  "edgeType": "CAN_EXEC",
+                  "justification": "ServiceAccount app/debugger can create pods/attach, create pods/exec, get pods/attach, get pods/exec in namespace core, granted by ClusterRole pod-execer via ClusterRoleBinding debugger-can-exec. Executing a process inside Deployment core/controller gives that process the pod's mounted ServiceAccount token and every secret the pod mounts, transferring the pod's identity to the subject.",
+                  "confidence": "HIGH",
+                  "ruleId": "E3",
+                  "evidence": {
+                    "file": "chain.yaml",
+                    "line": 84,
+                    "resourceRef": "ClusterRoleBinding/debugger-can-exec"
+                  }
+                },
+                {
+                  "from": {
+                    "id": "Workload/Deployment/core/controller",
+                    "type": "Workload",
+                    "kind": "Deployment",
+                    "name": "controller",
+                    "namespace": "core",
+                    "label": "Deployment core/controller"
+                  },
+                  "to": {
+                    "id": "Subject/ServiceAccount/core/controller-sa",
+                    "type": "Subject",
+                    "kind": "ServiceAccount",
+                    "name": "controller-sa",
+                    "namespace": "core",
+                    "label": "ServiceAccount core/controller-sa"
+                  },
+                  "edgeType": "RUNS_AS",
+                  "justification": "Deployment core/controller runs its pods as ServiceAccount core/controller-sa, and projects that account's API token into every container at /var/run/secrets/kubernetes.io/serviceaccount/token. Code executing in this workload can therefore call the Kubernetes API as that account.",
+                  "confidence": "HIGH",
+                  "ruleId": "E8",
+                  "evidence": {
+                    "file": "chain.yaml",
+                    "line": 115,
+                    "resourceRef": "Deployment/core/controller"
+                  }
+                },
+                {
+                  "from": {
+                    "id": "Subject/ServiceAccount/core/controller-sa",
+                    "type": "Subject",
+                    "kind": "ServiceAccount",
+                    "name": "controller-sa",
+                    "namespace": "core",
+                    "label": "ServiceAccount core/controller-sa"
+                  },
+                  "to": {
+                    "id": "ClusterAdmin/ClusterAdmin/*cluster*/cluster-admin",
+                    "type": "ClusterAdmin",
+                    "kind": "ClusterAdmin",
+                    "name": "cluster-admin",
+                    "namespace": null,
+                    "label": "cluster-admin"
+                  },
+                  "edgeType": "CAN_BIND",
+                  "justification": "ServiceAccount core/controller-sa can create clusterrolebindings.rbac.authorization.k8s.io, create rolebindings.rbac.authorization.k8s.io cluster-wide, granted by ClusterRole rbac-provisioner via ClusterRoleBinding controller-manages-rbac. A ClusterRoleBinding may reference any ClusterRole, including cluster-admin, so the subject can grant itself the whole cluster. Kubernetes' privilege-escalation prevention refuses a binding that grants permissions the subject does not already hold, unless the subject also has the escalate verb; confirm whether that check applies here.",
+                  "confidence": "MEDIUM",
+                  "ruleId": "E6",
+                  "evidence": {
+                    "file": "chain.yaml",
+                    "line": 144,
+                    "resourceRef": "ClusterRoleBinding/controller-manages-rbac"
+                  }
+                }
+              ]
+            }
+          },
+          "ruleIndex": 2,
+          "relatedLocations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 84
+                }
+              },
+              "message": {
+                "text": "Step 1 (CAN_EXEC): ServiceAccount app/debugger can create pods/attach, create pods/exec, get pods/attach, get pods/exec in namespace core, granted by ClusterRole pod-execer via ClusterRoleBinding debugger-can-exec. Executing a process inside Deployment core/controller gives that process the pod's mounted ServiceAccount token and every secret the pod mounts, transferring the pod's identity to the subject."
+              },
+              "id": 1
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 115
+                }
+              },
+              "message": {
+                "text": "Step 2 (RUNS_AS): Deployment core/controller runs its pods as ServiceAccount core/controller-sa, and projects that account's API token into every container at /var/run/secrets/kubernetes.io/serviceaccount/token. Code executing in this workload can therefore call the Kubernetes API as that account."
+              },
+              "id": 2
+            },
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 144
+                }
+              },
+              "message": {
+                "text": "Step 3 (CAN_BIND): ServiceAccount core/controller-sa can create clusterrolebindings.rbac.authorization.k8s.io, create rolebindings.rbac.authorization.k8s.io cluster-wide, granted by ClusterRole rbac-provisioner via ClusterRoleBinding controller-manages-rbac. A ClusterRoleBinding may reference any ClusterRole, including cluster-admin, so the subject can grant itself the whole cluster. Kubernetes' privilege-escalation prevention refuses a binding that grants permissions the subject does not already hold, unless the subject also has the escalate verb; confirm whether that check applies here."
+              },
+              "id": 3
+            }
+          ]
+        },
+        {
+          "ruleId": "N1",
+          "level": "warning",
+          "message": {
+            "text": "[P2] Namespace has workloads but no NetworkPolicy: Namespace core contains 1 workload(s) and no NetworkPolicy. Every pod in the cluster can open a connection to them, so a foothold in any namespace is a foothold here."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "chain.yaml",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 98
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "bastionFindingId": "N1:Namespace/core/core:chain.yaml:98"
+          },
+          "properties": {
+            "priority": "P2",
+            "severity": "MEDIUM",
+            "confidence": "HIGH",
+            "resource": "Namespace/core",
+            "onEscalationPath": false,
+            "crossLinked": false,
+            "escalationPath": null
+          },
+          "ruleIndex": 22
+        }
+      ],
+      "properties": {
+        "postureScore": 22,
+        "postureFormula": "score = max(0, 100 - path_penalty - finding_penalty). Path penalty per critical-terminal path: 30 points at 1-2 hops, 18 at 3-4, 10 at 5+, multiplied by confidence (HIGH 1.0 / MEDIUM 0.7 / LOW 0.4) and halved when the terminal is namespace-scoped rather than cluster-wide; paths after the 5 highest-penalty ones count at 25%. Finding penalty: P0 10, P1 5, P2 2, P3 0.5.",
+        "criticalPathCount": 3,
+        "assumptions": [
+          "Analysis covers only the manifests provided. RBAC or workloads that exist in the cluster but are absent from this input are invisible to Bastion.",
+          "Admission enforcement (PodSecurity, Kyverno, Gatekeeper) is assumed absent unless a policy resource is present in the input. Rule E2's confidence reflects this assumption.",
+          "Aggregated ClusterRoles are resolved only from ClusterRoles present in the provided manifests.",
+          "Paths describe permission-derived possibility, not observed activity. Bastion reports the path; it never walks it.",
+          "A clean scan is evidence, not proof."
+        ],
+        "limitation": "SARIF has no native graph type. Escalation paths are represented in result messages and ordered relatedLocations; the structured graph is in the JSON report."
+      }
+    }
+  ]
+}

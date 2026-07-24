@@ -1,0 +1,38 @@
+# E2 — pod creation reaches the node when nothing in the input enforces pod
+# security. Note the absence of a pod-security.kubernetes.io/enforce label:
+# that absence is the whole rule, and Bastion states it as an assumption.
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: unguarded
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: batch-runner
+  namespace: unguarded
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: job-creator
+  namespace: unguarded
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: batch-runner-creates-jobs
+  namespace: unguarded
+subjects:
+  - kind: ServiceAccount
+    name: batch-runner
+    namespace: unguarded
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: job-creator

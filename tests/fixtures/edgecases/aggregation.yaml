@@ -1,0 +1,61 @@
+# Aggregated ClusterRoles. The aggregate role has no rules of its own; the
+# controller fills them in from labelled ClusterRoles. Bastion resolves this
+# from the provided manifests only, and says so in the report assumptions.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tenant-aggregate
+aggregationRule:
+  clusterRoleSelectors:
+    - matchLabels:
+        bastion.example.invalid/aggregate-to-tenant: "true"
+rules: []
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tenant-secret-part
+  labels:
+    bastion.example.invalid/aggregate-to-tenant: "true"
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: tenant-configmap-part
+  labels:
+    bastion.example.invalid/aggregate-to-tenant: "true"
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tenant-controller
+  namespace: tenancy
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tenancy
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: tenant-controller-aggregate
+subjects:
+  - kind: ServiceAccount
+    name: tenant-controller
+    namespace: tenancy
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: tenant-aggregate
