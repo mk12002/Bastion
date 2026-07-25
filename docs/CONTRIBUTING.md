@@ -9,7 +9,7 @@ understand the fixture policy.
 ## The inert-fixture law
 
 **This is a hard rule, not a guideline, and it is enforced by
-[`tests/test_inertness.py`](tests/test_inertness.py) on every commit.**
+[`tests/test_inertness.py`](../tests/test_inertness.py) on every commit.**
 
 Fixtures are **genuinely misconfigured declarative manifests**. A ServiceAccount
 that really does hold `create pods` plus cluster-wide `get secrets` is exactly
@@ -41,7 +41,7 @@ semantics. Five steps.
 
 ### 1. Write the catalog entry
 
-In [`bastion/rules/catalog.py`](bastion/rules/catalog.py), append to
+In [`bastion/rules/catalog.py`](../bastion/rules/catalog.py), append to
 `ESCALATION_RULES`:
 
 ```python
@@ -63,14 +63,14 @@ positive for is a rule you have not thought about hard enough.
 
 ### 2. Give it a base priority
 
-In [`bastion/core/risk.py`](bastion/core/risk.py), add an entry to
+In [`bastion/core/risk.py`](../bastion/core/risk.py), add an entry to
 `BASE_PRIORITY`. If the rule is P0 when cluster-scoped, add it to
 `CLUSTER_SCOPED_P0_RULES` too. A rule with no documented base priority fails
 `tests/test_risk.py`.
 
 ### 3. Derive the edge
 
-In [`bastion/rules/escalation.py`](bastion/rules/escalation.py):
+In [`bastion/rules/escalation.py`](../bastion/rules/escalation.py):
 
 ```python
 E15_COMBOS: tuple[tuple[str, str, str], ...] = (
@@ -156,7 +156,7 @@ is least-privilege by construction; a scan of it must produce **zero** findings.
 ## Adding a workload kind
 
 One line, by design. In
-[`bastion/parsers/workloads.py`](bastion/parsers/workloads.py):
+[`bastion/parsers/workloads.py`](../bastion/parsers/workloads.py):
 
 ```python
 POD_SPEC_PATHS: dict[str, tuple[str, ...]] = {

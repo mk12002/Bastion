@@ -45,6 +45,23 @@ YAML be merged?"*. They are complementary and the README says so.
 
 ---
 
+## Measured, on the same input
+
+Bastion was run head-to-head against **kube-score** and **checkov** on nine real
+public Helm charts (full method and numbers in [`COMPARISON.md`](COMPARISON.md)):
+
+- **kube-score** produced 408 findings across the corpus and **zero** about RBAC
+  or escalation paths — it lints pods one at a time.
+- **checkov** has genuine RBAC checks (`CKV2_K8S_1`–`6`), but in this testing its
+  Kubernetes parser reported on 0 resources for the rendered charts; even where
+  its checks fire, they are per-resource flags, not composed paths, and one fired
+  a "reads all secrets" finding on a *namespaced* binding that cannot.
+- **Bastion** found 47 escalation paths across the same charts, resolving binding
+  scope correctly and explaining every edge.
+
+This is not "Bastion wins" — the tools answer different questions. It is evidence
+that the question Bastion answers is one the others do not.
+
 ## Where the other tools are better, and we should say so
 
 - **KubeHound sees runtime truth.** It knows which pods actually exist, which

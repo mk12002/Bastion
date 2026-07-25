@@ -125,7 +125,7 @@ The full JSON, HTML and SARIF for this scan are committed under
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/summary-chain.svg" alt="Summary card: posture score 22 of 100, with P0 and P1 findings and 5 critical paths" width="100%"></td>
+<td width="50%"><img src="docs/images/summary-chain.svg" alt="Summary card: posture score 56 of 100, with P0 and P1 findings and 3 critical paths" width="100%"></td>
 <td width="50%"><img src="docs/images/summary-hardened.svg" alt="Summary card: posture score 100 of 100, no findings, no escalation paths" width="100%"></td>
 </tr>
 <tr><td align="center"><em>The chain fixture</em></td><td align="center"><em>The hardened fixture</em></td></tr>
@@ -152,11 +152,15 @@ difference between linting and graph reasoning, and
 The posture score is a documented, integer-only formula printed in every report:
 
 ```
-score = max(0, 100 - path_penalty - finding_penalty)
+score = round(100 / (1 + penalty / 100))
 ```
 
-with 30 points for a 1–2 hop critical path, 18 at 3–4, 10 at 5+, scaled by
-confidence, and P0/P1/P2/P3 findings costing 10/5/2/0.5. No weights are hidden.
+where the penalty sums 30 points for a 1–2 hop critical path, 18 at 3–4, 10 at
+5+, scaled by confidence, plus 10/5/2/0.5 per P0/P1/P2/P3 finding. The curve
+*saturates* rather than clamping — a comprehensively compromised cluster scores
+in the low teens, not a flat zero — so the number stays useful for tracking
+whether a fix actually helped. No weights are hidden. (An earlier linear version
+clamped six of nine real charts to 0; see [`docs/CALIBRATION.md`](docs/CALIBRATION.md).)
 
 ---
 
@@ -165,7 +169,7 @@ confidence, and P0/P1/P2/P3 findings costing 10/5/2/0.5. No weights are hidden.
 A live-cluster scanner tells you what is already deployed. By then the change has
 shipped. Bastion compares the base branch against the pull request:
 
-<img src="docs/images/terminal-diff.svg" alt="Terminal output of bastion diff showing three newly introduced escalation paths, a posture score drop from 87 to 22, and a failed gate" width="100%">
+<img src="docs/images/terminal-diff.svg" alt="Terminal output of bastion diff showing three newly introduced escalation paths, a posture score drop from 89 to 56, and a failed gate" width="100%">
 
 ```yaml
 - name: Bastion — block new escalation paths
@@ -278,11 +282,11 @@ Read these before you rely on a clean scan. They are in the report too, and in
    justification names both preconditions and whose confidence reflects whether
    both were found. A hypergraph would model it exactly; this does not.
 6. **A clean scan is evidence, not proof.**
-7. **The rule set has not yet been calibrated against real third-party charts.**
-   It is validated against 480 tests and a known-answer fixture per rule, but
-   false-positive rates on real Helm charts are *unknown*, not low.
-   [`docs/CALIBRATION.md`](docs/CALIBRATION.md) documents the procedure and
-   records the result when it is run.
+7. **Real-chart paths are short and often inherent.** Calibrated against 9 real
+   public Helm charts (368 manifests), most paths are 1–2 hops, and many are
+   admission controllers that legitimately need the permission. Bastion names and
+   explains the route; whether to act is your call. See
+   [`docs/CALIBRATION.md`](docs/CALIBRATION.md).
 
 Bastion belongs *upstream* of admission control, not instead of it. Kyverno and
 Gatekeeper stop a deployment; Bastion is a report that helps you review one.
@@ -305,6 +309,13 @@ taxonomy is deeper. rbac-police's policies are user-extensible in Rego; Bastion'
 are Python. rbac-tool generates least-privilege Roles; Bastion only tells you
 which rule to delete. Full honest write-up, including which of their ideas were
 adopted here: [`docs/PRIOR_ART.md`](docs/PRIOR_ART.md).
+
+**Measured head-to-head.** Run on nine real public Helm charts, kube-score
+produced 408 findings and **zero** about RBAC or escalation paths — it lints pods
+one at a time. Bastion found 47 escalation paths on the same input, including
+`argo-cd/argocd-application-controller → cluster-admin` and
+`cert-manager/cert-manager-cainjector → cluster-admin`. Full method and numbers:
+[`docs/COMPARISON.md`](docs/COMPARISON.md).
 
 ---
 
@@ -339,7 +350,7 @@ Determinism is tested across all three formats, including path ordering.
 
 ## Contributing
 
-[`CONTRIBUTING.md`](CONTRIBUTING.md) covers adding an escalation rule, adding a
+[`CONTRIBUTING.md`](docs/CONTRIBUTING.md) covers adding an escalation rule, adding a
 parser kind, and the **inert-fixture law** — fixtures are genuinely
 misconfigured *declarative manifests*, never exploit tooling, enforced by
 [`tests/test_inertness.py`](tests/test_inertness.py) on every commit.
@@ -377,10 +388,11 @@ project on an unverified finding.
 | [`docs/PRIOR_ART.md`](docs/PRIOR_ART.md) | Honest comparison with existing tools, and which of their ideas were adopted |
 | [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | Bastion's threat model for itself, and how each guarantee is enforced |
 | [`docs/CI_RECIPES.md`](docs/CI_RECIPES.md) | Gate recipes for GitHub, GitLab, Jenkins, pre-commit |
-| [`docs/CALIBRATION.md`](docs/CALIBRATION.md) | False-positive calibration procedure, and its current status |
-| [`CHANGELOG.md`](CHANGELOG.md) | Release history, including known gaps |
+| [`docs/CALIBRATION.md`](docs/CALIBRATION.md) | Results of calibrating against 9 real public Helm charts |
+| [`docs/COMPARISON.md`](docs/COMPARISON.md) | Reproducible head-to-head vs kube-score and checkov |
+| [`CHANGELOG.md`](docs/CHANGELOG.md) | Release history, including known gaps |
 | [`docs/samples/`](docs/samples/) | Real JSON, HTML and SARIF output you can open |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Adding a rule, adding a kind, the inert-fixture law |
+| [`CONTRIBUTING.md`](docs/CONTRIBUTING.md) | Adding a rule, adding a kind, the inert-fixture law |
 
 ## License
 

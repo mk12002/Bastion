@@ -6,6 +6,35 @@ All notable changes to Bastion are recorded here. The format follows
 
 ## [Unreleased]
 
+### Calibrated against real charts
+
+Ran Bastion over 9 real public Helm charts (368 rendered manifests:
+argo-cd, kube-prometheus-stack, kyverno, cert-manager, ingress-nginx, and
+others). Full results in `docs/CALIBRATION.md`; head-to-head vs kube-score and
+checkov in `docs/COMPARISON.md`. The exercise found and fixed three real bugs:
+
+### Fixed
+
+- **Silent false negative on rendered charts.** Files containing `{{ }}` inside
+  *values* (Grafana dashboard JSON, Prometheus alert annotations) were skipped
+  wholesale, discarding 122 real documents on kube-prometheus-stack and reporting
+  a perfect score. Template detection now inspects only the resource *identity*,
+  so a rendered manifest with braces in its values is analysed normally. New rule
+  `L2` distinguishes an unrendered template from an unparseable file.
+- **Posture score saturation.** The linear score clamped six of nine real charts
+  to a flat, useless 0. Replaced with a hyperbolic curve that saturates,
+  preserving ordering across the whole range (real charts now score 18–93).
+- **Redundant escalation findings on already-admin subjects.** A subject bound to
+  a `*`/`*`/`*` ClusterRole tripped all fourteen escalation rules (29 P0s on
+  argo-cd), burying the binding itself. Such findings are now demoted to P3 with
+  an explanation; the `H2` binding finding stays at P0.
+
+### Added
+
+- 21 SVG-geometry guard tests: every generated diagram is checked for
+  overlapping text and text past the viewBox edge, with width estimates unified
+  across the generator, the emitter, and the validator.
+
 ## [0.1.0] — 2026-07-24
 
 First release. Everything below is new.

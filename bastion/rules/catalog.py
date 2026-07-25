@@ -517,8 +517,23 @@ LOADER_RULES: tuple[RuleSpec, ...] = (
         Severity.LOW,
         Confidence.HIGH,
         "Fix the YAML/JSON syntax or exclude the file from the scan path.",
-        "Files containing unrendered Helm templates are skipped with a warning rather than "
-        "reported here.",
+        "Files containing unrendered Helm templates are reported as L2 instead.",
+    ),
+    _spec(
+        "L2",
+        "loader",
+        "Unrendered Helm template could not be analysed",
+        "A document in the scan path is a chart template, not a manifest: its resource "
+        "identity still contains Helm template expressions. Bastion does not guess at "
+        "template values, so anything it declares is absent from the privilege graph.",
+        Severity.LOW,
+        Confidence.HIGH,
+        "Render the chart and scan the output: `helm template ./chart > rendered.yaml && "
+        "bastion scan rendered.yaml`.",
+        "Detected from the resource's identity (kind, name, namespace), not from the presence "
+        "of braces anywhere in the file. Correctly rendered charts routinely contain '{{ }}' "
+        "inside Grafana dashboards and Prometheus alert annotations, and skipping those files "
+        "would silently discard real RBAC.",
     ),
 )
 

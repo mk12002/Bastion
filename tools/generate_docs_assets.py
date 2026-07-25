@@ -60,20 +60,28 @@ def scan(name: str, **kwargs: object) -> engine.ScanResult:
 
 
 def standalone_svg(path: EscalationPath, caption: str, name: str) -> str:
-    """Wrap an emitter-produced diagram so it renders on its own in a README."""
+    """Wrap an emitter-produced diagram so it renders on its own in a README.
+
+    The caption sits above the diagram and can be wider than it - a narrow
+    two-node path with a long sentence beneath, for instance - so the viewBox is
+    widened to hold whichever is wider. Sizing to the diagram alone clipped the
+    caption on the node-breach image.
+    """
     body = render_path_svg(path, name)
     header, rest = body.split(">", 1)
     height = int(header.split('height="')[1].split('"')[0])
     width = int(header.split('width="')[1].split('"')[0])
+
+    caption_right = 12 + _text_w(caption, 12, weight="600") + 12
+    new_width = max(width, int(caption_right) + 1)
     new_height = height + 26
     header = (
         header.replace(f'height="{height}"', f'height="{new_height}"')
-        .replace(f"0 0 {width} {height}", f"0 0 {width} {new_height}")
+        .replace(f'width="{width}"', f'width="{new_width}"')
+        .replace(f"0 0 {width} {height}", f"0 0 {new_width} {new_height}")
         .replace('class="pathsvg" ', "")
     )
-    caption_element = (
-        f'<text x="10" y="22" class="caption">{esc(caption)}</text>'
-    )
+    caption_element = f'<text x="12" y="22" class="caption">{esc(caption)}</text>'
     return (
         f"{header}>"
         f"<style>{STANDALONE_STYLE}</style>"
@@ -109,53 +117,124 @@ def summary_card_svg(result: engine.ScanResult, title: str) -> str:
         ("paths", len(critical), "#2f5fbf"),
     ]
 
+    # Layout constants. The right text column starts here and ends at the card's
+    # inner margin; everything placed in it is fitted to that width so nothing
+    # can run past the edge or into the next element.
+    card_w, card_h = 760, 200
+    col_x, right_margin = 210, 26
+    col_w = card_w - col_x - right_margin
+
+    # Score number and its "/ 100" suffix. The suffix is positioned *after* the
+    # measured width of the number, at the number's baseline - the old 20*len
+    # estimate put it on top of a 54px glyph.
+    score_str = str(score)
+    score_w = _text_w(score_str, 54, weight="bold")
+    suffix_x = 26 + score_w + 10
+
+    headline_fit = _fit(headline, col_w, 15, weight="600")
+    subline = (
+        f"{len(report.findings)} finding(s) across {report.stats.documents_parsed} "
+        f"document(s) • {report.stats.nodes} graph nodes, {report.stats.edges} edges"
+    )
+    subline_fit = _fit(subline, col_w, 13)
+
     parts = [
-        '<svg viewBox="0 0 720 200" width="720" height="200" role="img" '
+        f'<svg viewBox="0 0 {card_w} {card_h}" width="{card_w}" height="{card_h}" role="img" '
         'aria-labelledby="card-title" xmlns="http://www.w3.org/2000/svg">',
         f'<title id="card-title">{esc(title)}: posture {score} of 100</title>',
         "<style>"
         '.t{font:600 13px -apple-system,"Segoe UI",Roboto,sans-serif;fill:#5a6478}'
         '.h{font:600 15px -apple-system,"Segoe UI",Roboto,sans-serif;fill:#1b1f27}'
         '.n{font:700 54px -apple-system,"Segoe UI",Roboto,sans-serif}'
+        '.s{font:600 15px -apple-system,"Segoe UI",Roboto,sans-serif;fill:#8a93a3}'
         '.l{font:600 10px ui-monospace,Menlo,Consolas,monospace;fill:#8a93a3;'
         "letter-spacing:.08em}"
         '.c{font:600 12px ui-monospace,Menlo,Consolas,monospace}'
         "</style>",
-        '<rect x="1" y="1" width="718" height="198" rx="14" fill="#ffffff" '
+        f'<rect x="1" y="1" width="{card_w - 2}" height="{card_h - 2}" rx="14" fill="#ffffff" '
         'stroke="#dfe3ea" stroke-width="1.5"/>',
         f'<text x="26" y="34" class="t">{esc(title)}</text>',
         f'<text x="26" y="104" class="n" fill="{score_colour}">{score}</text>',
-        f'<text x="{26 + 20 * len(str(score))}" y="104" class="t">/ 100</text>',
-        '<text x="26" y="126" class="l">POSTURE SCORE</text>',
-        f'<text x="200" y="72" class="h">{esc(headline)}</text>',
-        f'<text x="200" y="96" class="t">{len(report.findings)} finding(s) across '
-        f'{report.stats.documents_parsed} document(s) - {report.stats.nodes} graph nodes, '
-        f'{report.stats.edges} edges</text>',
+        f'<text x="{suffix_x:.0f}" y="104" class="s">/ 100</text>',
+        '<text x="26" y="128" class="l">POSTURE SCORE</text>',
+        # A hairline divider keeps the score column visually distinct from the text.
+        f'<line x1="{col_x - 20}" y1="30" x2="{col_x - 20}" y2="{card_h - 30}" '
+        'stroke="#eceef2" stroke-width="1"/>',
+        f'<text x="{col_x}" y="72" class="h">{esc(headline_fit)}</text>',
+        f'<text x="{col_x}" y="96" class="t">{esc(subline_fit)}</text>',
     ]
-    x = 200
+    x = col_x
     for label, value, colour in chips:
-        width = 34 + 9 * len(f"{value} {label}")
+        text = f"{value} {label}"
+        width = _text_w(text, 12, weight="bold", mono=True) + 24
         parts.append(
-            f'<rect x="{x}" y="120" width="{width}" height="28" rx="14" fill="none" '
+            f'<rect x="{x:.0f}" y="120" width="{width:.0f}" height="28" rx="14" fill="none" '
             f'stroke="{colour}" stroke-width="1.4"/>'
         )
         parts.append(
             f'<text x="{x + width / 2:.0f}" y="139" class="c" text-anchor="middle" '
-            f'fill="{colour}">{value} {esc(label)}</text>'
+            f'fill="{colour}">{esc(text)}</text>'
         )
         x += width + 10
-    parts.append(
-        '<text x="26" y="176" class="t">Offline static analysis of manifests. '
-        "No cluster was contacted. A clean scan is evidence, not proof.</text>"
+    footer = _fit(
+        "Offline static analysis of manifests. No cluster was contacted. "
+        "A clean scan is evidence, not proof.",
+        card_w - 52,
+        13,
     )
+    parts.append(f'<text x="26" y="178" class="t">{esc(footer)}</text>')
     parts.append("</svg>\n")
     return "".join(parts)
+
+
+#: Per-glyph advance as a fraction of font size. These MUST match the values in
+#: bastion/emitters/html_emitter.py and in the overlap validator in
+#: tests/test_docs_assets.py, or one component will under-estimate a width the
+#: others over-estimate and the "no overlap / no overflow" guarantee breaks at
+#: the seam. Deliberately generous: estimates over-shoot rather than under-shoot,
+#: because an over-wide box or gap never causes an overlap and an under-wide one
+#: always can.
+_ADVANCE = {
+    ("prop", "normal"): 0.60,
+    ("prop", "600"): 0.60,
+    ("prop", "bold"): 0.62,
+    ("mono", "normal"): 0.63,
+    ("mono", "bold"): 0.63,
+}
+
+
+def _text_w(text: str, size: float, weight: str = "normal", mono: bool = False) -> float:
+    """Estimate the rendered pixel width of a string.
+
+    SVG has no server-side text metrics, so every layout decision in these
+    assets rests on this estimate. It is intentionally conservative.
+    """
+    key = ("mono" if mono else "prop", weight if weight in ("600", "bold") else "normal")
+    return len(text) * size * _ADVANCE[key]
+
+
+def _fit(text: str, max_px: float, size: float, weight: str = "normal") -> str:
+    """Truncate ``text`` with an ellipsis so it fits within ``max_px``."""
+    if _text_w(text, size, weight) <= max_px:
+        return text
+    ellipsis = "…"
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if _text_w(text[:mid] + ellipsis, size, weight) <= max_px:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[:lo].rstrip() + ellipsis
 
 
 #: Terminal chrome for transcript images.
 _TERM_BG = "#14171c"
 _TERM_FG = "#e6e9ef"
 _TERM_DIM = "#8a93a3"
+#: Monospace advance used for transcript sizing; kept equal to the _ADVANCE
+#: mono value so the transcript width matches the overlap validator.
+_MONO_ADVANCE_T = 0.63
 
 
 def transcript_svg(text: str, title: str) -> str:
@@ -165,10 +244,13 @@ def transcript_svg(text: str, title: str) -> str:
     SVG only supplies the window chrome and a monospace font.
     """
     lines = [line.rstrip() for line in text.strip("\n").splitlines()]
-    char_width = 7.22
+    # 13px monospace advances ~0.63*13 = 8.2px per glyph. The old 7.22 under-
+    # measured it, so the widest lines ran past the viewBox edge.
+    char_width = 13 * _MONO_ADVANCE_T
     line_height = 17
     padding_x, padding_top = 20, 52
-    width = int(max(560, min(1180, max((len(line) for line in lines), default=60) * char_width + 2 * padding_x)))
+    longest = max((len(line) for line in lines), default=60)
+    width = int(max(560, longest * char_width + 2 * padding_x) + 1)
     height = padding_top + line_height * len(lines) + 20
 
     parts = [

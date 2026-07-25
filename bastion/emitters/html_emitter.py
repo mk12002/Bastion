@@ -84,17 +84,51 @@ def _node_lines(node: NodeRef) -> tuple[str, str]:
     return (node.subkind or node.node_type.value, node.name)
 
 
+# Per-glyph advance as a fraction of font size. Deliberately generous, so a
+# width estimate over-shoots rather than under-shoots: an over-wide box or gap
+# never causes an overlap, an under-wide one always can. There is no server-side
+# text measurement in SVG, so every layout number below rests on this.
+_MONO_ADVANCE = 0.63
+_SANS_ADVANCE = 0.60
+
+
+def _mono_px(text: str, size: float) -> float:
+    return len(text) * size * _MONO_ADVANCE
+
+
+def _sans_px(text: str, size: float) -> float:
+    return len(text) * size * _SANS_ADVANCE
+
+
 def _box_width(kind_line: str, name_line: str) -> int:
-    longest = max(len(kind_line), len(name_line))
-    return max(120, min(280, longest * 7 + 26))
+    """Width that holds both the 10.5px uppercase kind line and the 13px name.
+
+    The two lines use different fonts, so the width is the max of the two
+    measured independently, plus horizontal padding - not a single char count.
+    """
+    kind_px = _mono_px(kind_line, 10.5)
+    name_px = _sans_px(name_line, 13)
+    return max(120, min(340, int(max(kind_px, name_px)) + 34))
 
 
 def render_path_svg(path: Path, diagram_id: str) -> str:
     """Draw one escalation chain as a left-to-right SVG diagram."""
     nodes = path.nodes
+
+    # The gap between boxes must hold the widest edge label, or a long label
+    # such as "2. CAN_READ_SECRET" (~120px) bleeds into the adjacent node box.
+    # Sizing it to the widest label keeps every diagram overlap-free.
+    label_px = [
+        max(
+            _mono_px(f"{i + 1}. {edge.edge_type.value}", 10.5),
+            _mono_px(f"{edge.confidence.value.lower()} confidence", 10),
+        )
+        for i, edge in enumerate(path.edges)
+    ]
+    gap = max(96, int(max(label_px, default=0)) + 26)
+
     boxes = []
     x = 8
-    gap = 96
     for node in nodes:
         kind_line, name_line = _node_lines(node)
         width = _box_width(kind_line, name_line)

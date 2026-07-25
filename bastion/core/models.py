@@ -394,6 +394,11 @@ class PathContext:
     #: cross-linkage case.
     cross_linked: bool = False
     corroborating_rules: tuple[str, ...] = ()
+    #: True when this finding's subject already holds cluster-admin. An
+    #: escalation rule firing on such a subject is arithmetically true and
+    #: practically meaningless - there is nothing left to escalate to - so it is
+    #: demoted rather than allowed to bury the binding that granted admin.
+    already_admin: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -404,6 +409,7 @@ class PathContext:
             ),
             "terminal": self.terminal_label,
             "crossLinked": self.cross_linked,
+            "alreadyClusterAdmin": self.already_admin,
             "corroboratingRules": list(self.corroborating_rules),
         }
 

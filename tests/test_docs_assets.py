@@ -41,6 +41,105 @@ EXPECTED_SAMPLES = {
 }
 
 
+# --------------------------------------------------------------------------
+# SVG geometry: no overlapping text, no text past the viewBox edge.
+#
+# SVG has no server-side text metrics, so the generator estimates every width.
+# These constants MUST equal the ones the generator and the HTML emitter use,
+# or a text the generator thinks fits will overflow in the browser. This is the
+# guard that keeps that estimate honest.
+# --------------------------------------------------------------------------
+
+_MONO_ADVANCE = 0.63
+_SANS_ADVANCE = 0.60
+
+
+def _class_fonts(svg: str) -> tuple[dict[str, float], dict[str, bool]]:
+    """Map each CSS class to (font size, is-monospace) from the <style> block."""
+    sizes: dict[str, float] = {}
+    monos: dict[str, bool] = {}
+    style = re.search(r"<style>(.*?)</style>", svg, re.S)
+    if style:
+        for rule in re.finditer(r"\.(\w+)\{([^}]*)\}", style.group(1)):
+            cls, body = rule.group(1), rule.group(2)
+            size = re.search(r"(\d+(?:\.\d+)?)px", body)
+            if size:
+                sizes[cls] = float(size.group(1))
+            monos[cls] = "monospace" in body or "Consolas" in body or "Menlo" in body
+    return sizes, monos
+
+
+def _text_boxes(svg: str) -> list[tuple[str, float, float, float, float]]:
+    """(text, x0, x1, y_top, y_bottom) for every non-empty <text> element."""
+    sizes, monos = _class_fonts(svg)
+    boxes = []
+    for m in re.finditer(r"<text ([^>]*)>(.*?)</text>", svg):
+        attrs, inner = m.group(1), re.sub(r"<[^>]+>", "", m.group(2))
+        text = (
+            inner.replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&")
+            .replace("&middot;", "-").replace("&rarr;", "->")
+        )
+        if not text.strip():
+            continue
+        x = float(re.search(r'x="([-\d.]+)"', attrs).group(1))
+        y = float(re.search(r'y="([-\d.]+)"', attrs).group(1))
+        cls_match = re.search(r'class="(\w+)"', attrs)
+        cls = cls_match.group(1) if cls_match else None
+        size = sizes.get(cls, 13.0)
+        advance = _MONO_ADVANCE if monos.get(cls) else _SANS_ADVANCE
+        width = len(text) * size * advance
+        anchor_match = re.search(r'text-anchor="(\w+)"', attrs)
+        anchor = anchor_match.group(1) if anchor_match else "start"
+        if anchor == "middle":
+            x0 = x - width / 2
+        elif anchor == "end":
+            x0 = x - width
+        else:
+            x0 = x
+        boxes.append((text, x0, x0 + width, y - size * 0.78, y + size * 0.20))
+    return boxes
+
+
+def _boxes_overlap(a, b) -> bool:
+    x = min(a[2], b[2]) - max(a[1], b[1])
+    y = min(a[4], b[4]) - max(a[3], b[3])
+    return x > 1.5 and y > 1.5  # a shared area of a couple of px in both axes
+
+
+@pytest.mark.parametrize("name", sorted(EXPECTED_IMAGES))
+def test_svg_has_no_overlapping_text(name):
+    """The complaint that motivated this test: text drawn on top of text."""
+    boxes = _text_boxes((IMAGES / name).read_text(encoding="utf-8"))
+    collisions = [
+        (a[0], b[0])
+        for i, a in enumerate(boxes)
+        for b in boxes[i + 1 :]
+        if _boxes_overlap(a, b)
+    ]
+    assert collisions == [], f"{name} has overlapping text: {collisions[:5]}"
+
+
+@pytest.mark.parametrize("name", sorted(EXPECTED_IMAGES))
+def test_svg_text_stays_within_the_viewbox(name):
+    """A label that runs past the viewBox edge is clipped in a browser."""
+    svg = (IMAGES / name).read_text(encoding="utf-8")
+    view_width = float(re.search(r'viewBox="0 0 ([\d.]+)', svg).group(1))
+    boxes = _text_boxes(svg)
+    overflowing = [(t, x1) for t, _x0, x1, _t, _b in boxes if x1 > view_width + 2]
+    assert overflowing == [], (
+        f"{name} (viewBox width {view_width:.0f}) has text past the edge: "
+        f"{[(t[:30], round(x1)) for t, x1 in overflowing[:5]]}"
+    )
+
+
+@pytest.mark.parametrize("name", sorted(EXPECTED_IMAGES))
+def test_svg_text_does_not_start_left_of_the_viewbox(name):
+    svg = (IMAGES / name).read_text(encoding="utf-8")
+    boxes = _text_boxes(svg)
+    underflowing = [(t, x0) for t, x0, _x1, _tp, _bt in boxes if x0 < -2]
+    assert underflowing == [], f"{name} has text starting off the left edge: {underflowing[:5]}"
+
+
 def test_every_expected_asset_exists():
     assert {p.name for p in IMAGES.glob("*.svg")} >= EXPECTED_IMAGES
     assert {p.name for p in SAMPLES.iterdir() if p.is_file()} >= EXPECTED_SAMPLES

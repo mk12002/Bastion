@@ -1,15 +1,102 @@
 # Calibration
 
-> **Status: not yet performed.** Bastion has been validated against its own
-> fixture suite — 480 tests, every rule with a known-answer fixture — but it has
-> **not** yet been run against a corpus of real, third-party Helm charts. Until
-> that happens, the false-positive rates below are unknown, not low. This page
-> records the procedure so the first person to run it does not have to invent
-> one, and so the result can be compared over time.
+> **Status: performed on 9 real public Helm charts (2026-07).** Bastion was run
+> over 368 rendered manifests from widely-used charts. The run surfaced three
+> real bugs, all now fixed and regression-tested, and produced the results
+> tabulated below. Reproduce with `tools/calibrate.py` (see the procedure at the
+> end of this page).
 
 A rule set that has only ever seen its own fixtures is tuned to its own
 fixtures. Fixtures prove a rule *can* fire correctly; only real charts show
-whether it fires *too often*.
+whether it fires *too often* — or, worse, silently fails to fire at all.
+
+## Results
+
+| Chart | Docs | Findings | P0 | Paths | Posture | Time |
+|---|---|---|---|---|---|---|
+| argo-cd | 59 | 67 | 15 | 19 | 18 | 3.1s |
+| kube-prometheus-stack | 122 | 33 | 7 | 8 | 26 | 0.6s |
+| kyverno | 80 | 36 | 10 | 7 | 27 | 5.8s |
+| cert-manager | 44 | 20 | 10 | 6 | 27 | 0.1s |
+| argo-workflows | 25 | 15 | 8 | 4 | 35 | 0.1s |
+| ingress-nginx | 18 | 12 | 4 | 2 | 46 | 0.1s |
+| promtail | 5 | 8 | 1 | 1 | 61 | 0.0s |
+| prometheus-node-exporter | 3 | 8 | 0 | 0 | 88 | 0.0s |
+| grafana | 12 | 9 | 0 | 0 | 93 | 0.0s |
+| **Total** | **368** | **208** | **55** | **47** | median **35** | max **5.8s** |
+
+Charts: `ingress-nginx/ingress-nginx`, `jetstack/cert-manager`,
+`prometheus-community/kube-prometheus-stack`,
+`prometheus-community/prometheus-node-exporter`, `argo/argo-cd`,
+`argo/argo-workflows`, `kyverno/kyverno`, `grafana/grafana`, `grafana/promtail`,
+rendered with `helm template`.
+
+**Headline paths Bastion produced** (the demoable output — each is a real grant
+in the shipped chart, verifiable at the cited file:line):
+
+- `argo-cd/argocd-application-controller` → cluster-admin (bound to a
+  `*`/`*`/`*` ClusterRole — it *is* cluster-admin).
+- `cert-manager/cert-manager-cainjector` → cluster-admin (admission-webhook
+  write).
+- `ingress-nginx/ingress-nginx-admission` → cluster-admin (admission-webhook
+  write).
+- `kyverno/kyverno-admission-controller` → cluster-admin.
+- `promtail/promtail` → the node (hostPath onto `/var/log`, plus `nodes/proxy`).
+
+### Honest reading of these numbers
+
+- **Paths on real charts are short — mostly 1–2 hops, not the 4-hop chain in the
+  README.** Real charts tend to grant escalation *directly* (an admission
+  controller that can rewrite its own webhook) rather than through a long
+  composed chain. The chains are shorter than the demo, and they are real.
+- **Most 1-hop paths are admission controllers with webhook or CSR permissions.**
+  These are *true positives, inherent* to what the component does — an admission
+  controller needs to manage admission webhooks. They are correct findings, and
+  the false-positive note on E11/E12 says so. The value is that Bastion *names
+  and explains* them where a pod-hygiene linter is silent; whether to act is the
+  operator's call.
+- **The posture range is healthy (18–93).** grafana and node-exporter, which
+  hold little RBAC, score 88–93; the RBAC-heavy operators score in the 20s. This
+  is the saturating-score fix working — before it, six of nine charts scored a
+  flat, useless 0.
+- **Performance is fine.** The slowest scan (kyverno, 88k lines of CRDs) took
+  under 6s; nothing hit the traversal budget.
+
+## Bugs this exercise found (all fixed, all regression-tested)
+
+1. **Silent false negative on rendered charts (the worst kind).**
+   `kube-prometheus-stack` embeds Grafana dashboard JSON containing `{{instance}}`
+   and Prometheus alert annotations containing `{{ $labels.pod }}`. An earlier
+   version searched the raw file text for `{{` and skipped the whole file,
+   discarding **122 documents including 5 ClusterRoles and 2 webhook configs**,
+   then reported a perfect posture of 100. A clean score on an unanalysed file is
+   the most dangerous failure a security tool can have. Fixed: template detection
+   now looks only at whether a resource's *identity* (kind/name/namespace) parsed
+   as a scalar — an unrendered template never does, a real manifest always does.
+   Guarded by `test_rendered_manifests_containing_braces_are_still_parsed`.
+2. **Posture score saturation.** The linear score subtracted penalties from 100
+   and clamped at zero, so six of nine charts scored exactly 0 — useless for
+   comparing charts or tracking a fix. Replaced with a hyperbolic curve that
+   saturates instead of clamping. Guarded by
+   `test_score_saturates_rather_than_clamping`.
+3. **Redundant P0 flood on already-admin subjects.** argo-cd's controller is
+   bound to `*`/`*`/`*`, so all fourteen escalation rules fired on it — 29 P0s,
+   burying the one finding that matters (the binding itself). A subject that
+   already holds cluster-admin has nothing to escalate to, so its escalation
+   findings are now demoted to P3 with an explanation, leaving the H2 binding
+   finding at P0. Guarded by
+   `test_escalation_findings_on_an_admin_subject_are_demoted`.
+
+## How this compares to other tools
+
+Run on the same charts — see [`COMPARISON.md`](COMPARISON.md) for the full
+method and numbers. In one line: **kube-score produced 408 findings across the
+nine charts and not one was about RBAC or an escalation path**, because it lints
+pods one at a time. Bastion found 47 escalation paths on the same input.
+
+---
+
+## Procedure (to reproduce or extend)
 
 ---
 

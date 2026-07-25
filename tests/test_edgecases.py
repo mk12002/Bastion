@@ -73,9 +73,62 @@ def test_malformed_document_becomes_a_low_finding_not_a_crash():
 
 def test_unrendered_helm_template_is_skipped_not_guessed():
     rep = report("edgecases")
-    assert any("Helm template markers" in w for w in rep.warnings)
-    assert "L1" in rule_ids(rep)
+    assert any("unrendered Helm template markers" in w for w in rep.warnings)
+    assert "L2" in rule_ids(rep), "an unrendered template is its own finding, not a parse error"
     assert not any("chart.fullname" in f.resource_name for f in rep.findings)
+    assert findings_for(rep, "L2")[0].resource_name.endswith("helm-template.yaml")
+
+
+def test_rendered_manifests_containing_braces_are_still_parsed(tmp_path):
+    """Regression: found by scanning kube-prometheus-stack.
+
+    A correctly rendered chart routinely contains `{{ }}` inside string values -
+    Grafana dashboards use `{{instance}}` for legend formatting, Prometheus alert
+    annotations use `{{ $labels.pod }}`. An earlier version searched the raw text
+    for `{{` and skipped the whole file, silently discarding 6,700 lines of real
+    RBAC and reporting a perfect score. A false negative dressed as a clean scan
+    is the worst failure this tool can have.
+    """
+    (tmp_path / "rendered.yaml").write_text(
+        """
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: grafana-dashboard, namespace: monitoring}
+data:
+  dashboard.json: '{"targets":[{"legendFormat":"{{instance}}","expr":"up"}]}'
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata: {name: alerts, namespace: monitoring}
+spec:
+  groups:
+    - name: k8s
+      rules:
+        - alert: PodCrashLooping
+          annotations:
+            description: 'Pod {{ $labels.namespace }}/{{ $labels.pod }} is restarting'
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: real-account, namespace: monitoring}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: real-role}
+rules: [{apiGroups: [""], resources: ["secrets"], verbs: ["get", "list"]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: real-binding}
+subjects: [{kind: ServiceAccount, name: real-account, namespace: monitoring}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: real-role}
+""",
+        encoding="utf-8",
+    )
+    rep = scan_path(tmp_path)
+    assert rep.stats.documents_parsed == 5, "braces in string values must not skip the file"
+    assert "E4" in rule_ids(rep), "the cluster-wide secret read must still be found"
+    assert not any("could not be parsed" in w for w in rep.warnings)
 
 
 def test_empty_directory_produces_a_valid_empty_report():

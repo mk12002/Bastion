@@ -87,6 +87,7 @@ BASE_PRIORITY: dict[str, Priority] = {
     "H5": Priority.P0,
     # Loader.
     "L1": Priority.P3,
+    "L2": Priority.P3,
 }
 
 #: Path-length bands for a chain ending at a CRITICAL terminal.
@@ -152,16 +153,36 @@ def assess_finding(finding: Finding) -> Priority:
     """
     base = base_priority(finding.rule_id)
 
-    # 1. Rules that hand over administrative power directly.
+    ctx = finding.path_context
+
+    # 1. Rules that hand over administrative power directly. These *are* the
+    #    finding to act on, so they outrank everything, including the redundancy
+    #    rule below.
     if finding.rule_id in DIRECT_ADMIN_RULES:
         return Priority.P0
+
+    # 2. Redundancy: an escalation rule firing on a subject that *already holds*
+    #    cluster-admin is arithmetically true and practically meaningless. Argo
+    #    CD's application controller is bound to a `*`/`*`/`*` ClusterRole, so
+    #    all fourteen escalation rules fire on it and every one of them buries
+    #    the single finding that matters - the binding itself (H2).
+    #
+    #    This check must come *before* the cluster-scoped shortcut below, or the
+    #    E5/E6/E7/E11/E12 findings take the P0 exit and escape demotion. Found by
+    #    scanning argo-cd: nine P0s survived the first version of this rule.
+    #
+    #    Demote, never suppress: the finding stays in the report with an
+    #    explanation, it just stops competing for attention.
+    if ctx.already_admin and finding.rule_id.startswith("E"):
+        return Priority.P3
+
+    # 3. Cluster-scoped grants that permit rewriting cluster RBAC.
     if finding.rule_id in CLUSTER_SCOPED_P0_RULES and finding.cluster_scoped:
         return Priority.P0
 
-    ctx = finding.path_context
     priority = base
 
-    # 2. Graph context.
+    # 4. Graph context.
     if ctx.on_path and ctx.shortest_path_length is not None:
         criticality = ctx.terminal_criticality or TerminalCriticality.HIGH
         if ctx.cross_linked:
@@ -174,7 +195,7 @@ def assess_finding(finding: Finding) -> Priority:
         else:
             priority = _worse(base, path_priority(ctx.shortest_path_length, criticality))
 
-    # 3. Confidence cap: a LOW-confidence finding never reaches P0, because P0
+    # 5. Confidence cap: a LOW-confidence finding never reaches P0, because P0
     #    means "stop the merge" and we are not certain enough to say that.
     if finding.confidence is Confidence.LOW and priority is Priority.P0:
         priority = Priority.P1
@@ -219,6 +240,7 @@ def attach_path_context(
     findings: Iterable[Finding],
     paths: Sequence[Path],
     sa_of_workload: dict[str, str] | None = None,
+    admin_equivalent: set[str] | None = None,
 ) -> None:
     """Populate each finding's :class:`PathContext` in place.
 
@@ -228,6 +250,7 @@ def attach_path_context(
     """
     index = build_path_index(paths)
     sa_of_workload = sa_of_workload or {}
+    admin_equivalent = admin_equivalent or set()
 
     findings = list(findings)
     corroboration: dict[tuple[str, str, str], set[str]] = {}
@@ -255,10 +278,20 @@ def attach_path_context(
                     ctx.terminal_criticality = linked[1]
                     ctx.terminal_label = linked[2]
 
+        if node is not None and node.id in admin_equivalent:
+            ctx.already_admin = True
+
         key = (finding.resource_kind, finding.resource_namespace or "", finding.resource_name)
         ctx.corroborating_rules = tuple(sorted(corroboration.get(key, set()) - {finding.rule_id}))
         finding.path_context = ctx
         finding.priority = assess_finding(finding)
+
+        if ctx.already_admin and finding.rule_id.startswith("E"):
+            finding.details = finding.details + (
+                "Demoted: this subject is already bound to a role granting cluster-admin "
+                "(see the H2 finding on the same subject), so this escalation grants it "
+                "nothing it does not already hold. Fix the binding, not this rule.",
+            )
 
 
 # --------------------------------------------------------------------------
@@ -289,12 +322,14 @@ _FINDING_PENALTY_TENTHS: dict[Priority, int] = {
 _FULL_WEIGHT_PATHS = 5
 
 POSTURE_FORMULA = (
-    "score = max(0, 100 - path_penalty - finding_penalty). "
-    "Path penalty per critical-terminal path: 30 points at 1-2 hops, 18 at 3-4, "
-    "10 at 5+, multiplied by confidence (HIGH 1.0 / MEDIUM 0.7 / LOW 0.4) and "
-    "halved when the terminal is namespace-scoped rather than cluster-wide; "
-    "paths after the 5 highest-penalty ones count at 25%. "
-    "Finding penalty: P0 10, P1 5, P2 2, P3 0.5."
+    "score = round(100 / (1 + penalty/100)), where penalty is the sum of: "
+    "per critical-terminal path, 30 points at 1-2 hops, 18 at 3-4, 10 at 5+, "
+    "scaled by confidence (HIGH 1.0 / MEDIUM 0.7 / LOW 0.4) and halved when the "
+    "terminal is namespace-scoped; paths after the 5 highest-penalty ones count at "
+    "25%. Plus per finding: P0 10, P1 5, P2 2, P3 0.5. "
+    "The curve saturates rather than clamping, so a comprehensively compromised "
+    "cluster scores in the low teens rather than flat zero - which keeps the score "
+    "useful for tracking whether remediation is working."
 )
 
 
@@ -314,8 +349,17 @@ def _path_penalty_tenths(path: Path) -> int:
 def posture_score(findings: Sequence[Finding], paths: Sequence[Path]) -> int:
     """Cluster posture, 0-100. Transparent, integer-only, deterministic.
 
-    The formula is documented in :data:`POSTURE_FORMULA` and printed in every
-    report, because a score whose derivation you cannot check is a vibe.
+    The curve is hyperbolic, not linear. An earlier linear version subtracted
+    penalties from 100 and clamped at zero; run over nine real Helm charts, six
+    of them scored exactly 0, which made the number useless for comparing charts
+    or for telling whether a fix had helped. Saturating preserves the ordering
+    and keeps the whole range meaningful:
+
+        penalty      0    50   100   200   400   800
+        score      100    67    50    33    20    11
+
+    All arithmetic is integer arithmetic in tenths of a point, so the result is
+    bit-identical on every platform.
     """
     path_penalties = sorted((_path_penalty_tenths(p) for p in paths), reverse=True)
     total = 0
@@ -323,12 +367,20 @@ def posture_score(findings: Sequence[Finding], paths: Sequence[Path]) -> int:
         total += penalty if i < _FULL_WEIGHT_PATHS else penalty * 25 // 100
     for finding in findings:
         total += _FINDING_PENALTY_TENTHS[finding.priority]
-    return max(0, 100 - (total + 5) // 10)
+
+    # score = 100 / (1 + penalty/100), in integer arithmetic. `total` is in
+    # tenths, so the denominator is (1000 + total) tenths.
+    denominator = 1000 + total
+    return max(0, min(100, (100 * 1000 + denominator // 2) // denominator))
 
 
-def assess_report(report: Report, sa_of_workload: dict[str, str] | None = None) -> Report:
+def assess_report(
+    report: Report,
+    sa_of_workload: dict[str, str] | None = None,
+    admin_equivalent: set[str] | None = None,
+) -> Report:
     """Attach path context, assign priorities, score posture, sort. In place."""
-    attach_path_context(report.findings, report.paths, sa_of_workload)
+    attach_path_context(report.findings, report.paths, sa_of_workload, admin_equivalent)
     report.posture_score = posture_score(report.findings, report.paths)
     report.posture_formula = POSTURE_FORMULA
     report.sort()

@@ -385,3 +385,88 @@ def test_fix_hints_name_a_real_role_and_binding(cluster_report):
 def test_hardened_fixture_is_still_silent_after_the_new_rules(hardened_report):
     assert hardened_report.findings == []
     assert hardened_report.posture_score == 100
+
+
+# --------------------------------------------------------------------------
+# Redundancy: escalation findings on a subject that is already cluster-admin
+#
+# Found by scanning the real argo-cd chart. Its application controller is bound
+# to a `*`/`*`/`*` ClusterRole, so every escalation rule fires on it and buries
+# the one finding worth acting on: the binding itself.
+# --------------------------------------------------------------------------
+
+
+ADMIN_BOUND = """
+apiVersion: v1
+kind: Namespace
+metadata: {name: platform-ops}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: gitops-controller, namespace: platform-ops}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: gitops-everything}
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: gitops-is-admin}
+subjects: [{kind: ServiceAccount, name: gitops-controller, namespace: platform-ops}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: gitops-everything}
+"""
+
+
+@pytest.fixture(scope="module")
+def admin_bound_report(tmp_path_factory):
+    from .test_edgecases import scan_path
+
+    directory = tmp_path_factory.mktemp("admin-bound")
+    (directory / "rbac.yaml").write_text(ADMIN_BOUND, encoding="utf-8")
+    return scan_path(directory)
+
+
+def test_the_binding_itself_stays_p0(admin_bound_report):
+    """H2 is the finding to act on, so it must not be demoted."""
+    h2 = [f for f in admin_bound_report.findings if f.rule_id == "H2"]
+    assert h2, "a cluster-admin binding must be reported"
+    assert h2[0].priority is Priority.P0
+
+
+def test_escalation_findings_on_an_admin_subject_are_demoted(admin_bound_report):
+    escalations = [f for f in admin_bound_report.findings if f.rule_id.startswith("E")]
+    assert len(escalations) >= 8, "a wildcard ClusterRole trips most escalation rules"
+    assert all(f.priority is Priority.P3 for f in escalations), (
+        "a subject that already holds cluster-admin has nothing to escalate to; "
+        f"still at P0/P1: {[f.rule_id for f in escalations if f.priority.rank < 3]}"
+    )
+
+
+def test_cluster_scoped_p0_shortcut_does_not_bypass_the_demotion(admin_bound_report):
+    """Regression: E5/E6/E7/E11/E12 took the cluster-scoped P0 exit before the
+    redundancy check ran, so nine of them survived on the real argo-cd chart."""
+    shortcut_rules = {"E5", "E6", "E7", "E11", "E12"}
+    fired = [f for f in admin_bound_report.findings if f.rule_id in shortcut_rules]
+    assert fired, "the wildcard role must trip the cluster-scoped rules"
+    assert all(f.priority is Priority.P3 for f in fired)
+
+
+def test_demoted_findings_explain_why(admin_bound_report):
+    """Demoted, never silently suppressed."""
+    escalations = [f for f in admin_bound_report.findings if f.rule_id.startswith("E")]
+    for finding in escalations:
+        assert finding.path_context.already_admin is True
+        assert any("already bound to a role granting cluster-admin" in d for d in finding.details)
+
+
+def test_demotion_does_not_apply_to_ordinary_subjects():
+    """The demotion must not leak into subjects that are not admin."""
+    rep = report("chain")
+    escalations = [f for f in rep.findings if f.rule_id.startswith("E")]
+    assert escalations
+    assert not any(f.path_context.already_admin for f in escalations)
+    assert any(f.priority.rank <= 1 for f in escalations), "real escalations still rank high"

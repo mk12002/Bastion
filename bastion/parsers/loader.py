@@ -49,6 +49,9 @@ class LoadedDocument:
     body: Any
     file: str
     line: int
+    #: True when metadata.name or metadata.namespace parsed as a non-scalar,
+    #: which only happens for unrendered chart templates.
+    templated_identity: bool = False
 
     @property
     def resource_ref(self) -> str:
@@ -335,6 +338,7 @@ def load_documents(
     for path in paths:
         result.files_scanned += 1
         rel = _relpath(path, root)
+        template_reported = False
         try:
             if path.stat().st_size > max_bytes:
                 result.warnings.append(f"{rel}: skipped, larger than {max_bytes} bytes")
@@ -344,36 +348,83 @@ def load_documents(
             result.warnings.append(f"{rel}: unreadable ({exc.strerror or exc})")
             continue
 
-        if _HELM_TEMPLATE.search(text):
-            result.warnings.append(
-                f"{rel}: contains unrendered Helm template markers; skipped. "
-                "Render the chart first (helm template) and scan the output."
-            )
-            continue
-
+        # Parse first, diagnose second.
+        #
+        # An earlier version searched the raw text for `{{` and skipped the file
+        # outright. That is wrong, and dangerously so: a *correctly rendered*
+        # chart routinely contains `{{ }}` inside string values - Grafana
+        # dashboard JSON uses `{{instance}}` for legend formatting, Prometheus
+        # alert annotations use `{{ $labels.pod }}`. Scanning
+        # kube-prometheus-stack that way silently discarded 6,700 lines of real
+        # RBAC and reported a perfect score. A false negative presented as a
+        # clean scan is the worst failure this tool can have.
+        #
+        # An unrendered template fails to parse anyway, because `{{` opens a
+        # flow mapping in YAML. So: try to parse, and only reach for the
+        # template explanation when parsing actually failed.
         docs: list[Any]
         try:
             docs = list(parser.load_all(io.StringIO(text)))
-        except YAMLError as exc:
+        except (YAMLError, Exception) as exc:  # noqa: B014 - ruamel raises broadly
             fallback = _json_fallback(text)
-            if fallback is None:
+            if fallback is not None:
+                docs = fallback
+            else:
                 result.documents_failed += 1
                 message = _first_line(str(exc))
-                result.warnings.append(f"{rel}: could not be parsed ({message})")
-                result.findings.append(_malformed_finding(rel, message))
+                if _HELM_TEMPLATE.search(text):
+                    result.warnings.append(
+                        f"{rel}: could not be parsed and contains unrendered Helm template "
+                        "markers. Render the chart first (helm template) and scan the output."
+                    )
+                    result.findings.append(_unrendered_template_finding(rel))
+                else:
+                    result.warnings.append(f"{rel}: could not be parsed ({message})")
+                    result.findings.append(_malformed_finding(rel, message))
                 continue
-            docs = fallback
-        except Exception as exc:  # pragma: no cover - defensive
-            result.documents_failed += 1
-            message = _first_line(str(exc))
-            result.warnings.append(f"{rel}: could not be parsed ({message})")
-            result.findings.append(_malformed_finding(rel, message))
-            continue
 
         for doc in docs:
-            result.documents.extend(_normalise(doc, rel))
+            for loaded in _normalise(doc, rel):
+                if _is_unrendered(loaded):
+                    # A rendered manifest never has template markers in a
+                    # resource's identity; an unrendered template always does.
+                    # That is a far more precise signal than the presence of
+                    # `{{` anywhere in the file, which real charts trip
+                    # constantly through embedded dashboards and alert rules.
+                    if not template_reported:
+                        template_reported = True
+                        result.warnings.append(
+                            f"{rel}: contains unrendered Helm template markers in resource "
+                            "identities; those documents were skipped. Render the chart first "
+                            "(helm template) and scan the output."
+                        )
+                        result.findings.append(_unrendered_template_finding(rel))
+                    continue
+                result.documents.append(loaded)
 
     return result
+
+
+def _is_unrendered(doc: LoadedDocument) -> bool:
+    """Is this document a chart template rather than a manifest?
+
+    Two signals, both looking only at the resource's *identity*:
+
+    * The raw ``metadata.name`` is not a scalar. YAML reads
+      ``name: {{ include "chart.fullname" . }}`` as a nested flow mapping, so an
+      unrendered template yields a dict where a manifest always yields a string.
+    * The identity contains literal template markers, which catches the quoted
+      form ``name: "{{ .Values.name }}"``.
+
+    Looking at identity rather than at the whole file is what makes this safe: a
+    correctly rendered chart is full of ``{{ }}`` inside *values* - Grafana
+    dashboards, Prometheus alert annotations - and skipping those files loses
+    real RBAC silently.
+    """
+    if doc.templated_identity:
+        return True
+    identity = f"{doc.kind}{doc.name}{doc.namespace or ''}"
+    return "{{" in identity or "}}" in identity
 
 
 def _json_fallback(text: str) -> list[Any] | None:
@@ -409,6 +460,29 @@ def _malformed_finding(rel: str, message: str) -> Finding:
     )
 
 
+def _unrendered_template_finding(rel: str) -> Finding:
+    """A template is a blind spot, and a blind spot is a finding."""
+    return Finding(
+        rule_id="L2",
+        title="Unrendered Helm template could not be analysed",
+        description=(
+            "This file failed to parse and contains Helm template markers, so it is a chart "
+            "template rather than a manifest. Any RBAC or workload it declares is absent from "
+            "the privilege graph."
+        ),
+        severity=Severity.LOW,
+        confidence=Confidence.HIGH,
+        resource_kind="File",
+        resource_name=rel,
+        resource_namespace=None,
+        evidence=Evidence(file=rel, line=1, resource_ref=rel),
+        remediation=(
+            "Render the chart and scan the output: `helm template ./chart > rendered.yaml && "
+            "bastion scan rendered.yaml`. Bastion does not guess at template values."
+        ),
+    )
+
+
 def _normalise(doc: Any, rel: str) -> Iterator[LoadedDocument]:
     """Turn one parsed document into zero or more :class:`LoadedDocument`."""
     if not isinstance(doc, dict):
@@ -436,13 +510,18 @@ def _normalise(doc: Any, rel: str) -> Iterator[LoadedDocument]:
 
     metadata = doc.get("metadata")
     metadata = metadata if isinstance(metadata, dict) else {}
-    name = str(metadata.get("name", "")) or "<unnamed>"
+    name_raw = metadata.get("name", "")
     namespace_raw = metadata.get("namespace")
+    templated = not isinstance(name_raw, (str, int, float, type(None))) or not isinstance(
+        namespace_raw, (str, int, float, type(None))
+    )
+    name = str(name_raw) or "<unnamed>"
     namespace = str(namespace_raw) if namespace_raw else None
 
     yield LoadedDocument(
         kind=kind,
         api_version=api_version,
+        templated_identity=templated,
         name=name,
         namespace=namespace,
         body=doc,

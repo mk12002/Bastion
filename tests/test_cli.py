@@ -287,7 +287,7 @@ def test_malformed_manifest_warns_and_continues(tmp_path):
 def test_helm_template_is_skipped_with_guidance():
     _, out, _ = run("scan", fixture_arg("edgecases"), "--format", "json", "--stdout")
     warnings = " ".join(json.loads(out)["warnings"])
-    assert "Helm template markers" in warnings
+    assert "unrendered Helm template markers" in warnings
     assert "helm template" in warnings
 
 

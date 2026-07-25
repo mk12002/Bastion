@@ -95,3 +95,9 @@ tmp/
 *.local.yaml
 *.local.yml
 rendered-charts/
+
+# Calibration is run against third-party charts we do not redistribute; only
+# the summarised results in docs/CALIBRATION.md are committed.
+corpus/
+calibration-results/
+calibration-results*/

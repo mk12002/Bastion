@@ -245,13 +245,37 @@ def test_clean_input_scores_100():
     assert posture_score([], []) == 100
 
 
-def test_score_is_integer_only_and_clamped():
-    findings = [make_finding("H2") for _ in range(500)]
-    for f in findings:
-        f.priority = Priority.P0
-    score = posture_score(findings, [])
-    assert score == 0
-    assert isinstance(score, int)
+def test_score_saturates_rather_than_clamping():
+    """A linear score hit zero on six of nine real charts, which made it useless
+    for comparing them or for showing that a fix had helped."""
+    def scored(count: int) -> int:
+        findings = [make_finding("H2") for _ in range(count)]
+        for f in findings:
+            f.priority = Priority.P0
+        return posture_score(findings, [])
+
+    scores = [scored(n) for n in (0, 1, 5, 20, 100, 500)]
+    assert scores[0] == 100
+    assert all(isinstance(s, int) for s in scores)
+    assert scores == sorted(scores, reverse=True), "must be monotonically decreasing"
+    assert len(set(scores)) == len(scores), "each step must be distinguishable"
+    assert 0 <= scores[-1] <= 5, "a catastrophic cluster scores in the low single digits"
+
+
+def test_score_reference_points_match_the_published_formula():
+    """The curve documented in POSTURE_FORMULA must be the curve implemented."""
+    def with_penalty(points: int) -> int:
+        findings = []
+        for _ in range(points // 10):
+            f = make_finding("H2")
+            f.priority = Priority.P0
+            findings.append(f)
+        return posture_score(findings, [])
+
+    assert with_penalty(0) == 100
+    assert with_penalty(100) == 50
+    assert with_penalty(200) == 33
+    assert with_penalty(400) == 20
 
 
 def test_score_decreases_monotonically_with_findings():
@@ -267,5 +291,6 @@ def test_score_decreases_monotonically_with_findings():
 
 
 def test_formula_is_published_with_the_score():
-    assert "max(0, 100" in POSTURE_FORMULA
+    assert "score = round(100 / (1 + penalty/100))" in POSTURE_FORMULA
     assert "P0 10" in POSTURE_FORMULA
+    assert "saturates" in POSTURE_FORMULA

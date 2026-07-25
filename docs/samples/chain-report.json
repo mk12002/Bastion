@@ -29,8 +29,8 @@
     }
   },
   "summary": {
-    "postureScore": 22,
-    "postureFormula": "score = max(0, 100 - path_penalty - finding_penalty). Path penalty per critical-terminal path: 30 points at 1-2 hops, 18 at 3-4, 10 at 5+, multiplied by confidence (HIGH 1.0 / MEDIUM 0.7 / LOW 0.4) and halved when the terminal is namespace-scoped rather than cluster-wide; paths after the 5 highest-penalty ones count at 25%. Finding penalty: P0 10, P1 5, P2 2, P3 0.5.",
+    "postureScore": 56,
+    "postureFormula": "score = round(100 / (1 + penalty/100)), where penalty is the sum of: per critical-terminal path, 30 points at 1-2 hops, 18 at 3-4, 10 at 5+, scaled by confidence (HIGH 1.0 / MEDIUM 0.7 / LOW 0.4) and halved when the terminal is namespace-scoped; paths after the 5 highest-penalty ones count at 25%. Plus per finding: P0 10, P1 5, P2 2, P3 0.5. The curve saturates rather than clamping, so a comprehensively compromised cluster scores in the low teens rather than flat zero - which keeps the score useful for tracking whether remediation is working.",
     "findingCount": 5,
     "findingsByPriority": {
       "P0": 2,
@@ -425,6 +425,7 @@
         "terminalCriticality": "CRITICAL",
         "terminal": "cluster-admin",
         "crossLinked": false,
+        "alreadyClusterAdmin": false,
         "corroboratingRules": []
       }
     },
@@ -457,6 +458,7 @@
         "terminalCriticality": "CRITICAL",
         "terminal": "cluster-admin",
         "crossLinked": false,
+        "alreadyClusterAdmin": false,
         "corroboratingRules": []
       }
     },
@@ -491,6 +493,7 @@
         "terminalCriticality": "CRITICAL",
         "terminal": "cluster-admin",
         "crossLinked": false,
+        "alreadyClusterAdmin": false,
         "corroboratingRules": []
       }
     },
@@ -525,6 +528,7 @@
         "terminalCriticality": "CRITICAL",
         "terminal": "cluster-admin",
         "crossLinked": false,
+        "alreadyClusterAdmin": false,
         "corroboratingRules": []
       }
     },
@@ -557,6 +561,7 @@
         "terminalCriticality": null,
         "terminal": null,
         "crossLinked": false,
+        "alreadyClusterAdmin": false,
         "corroboratingRules": []
       }
     }
@@ -878,7 +883,17 @@
       "defaultSeverity": "LOW",
       "defaultConfidence": "HIGH",
       "remediation": "Fix the YAML/JSON syntax or exclude the file from the scan path.",
-      "falsePositiveNote": "Files containing unrendered Helm templates are skipped with a warning rather than reported here."
+      "falsePositiveNote": "Files containing unrendered Helm templates are reported as L2 instead."
+    },
+    {
+      "id": "L2",
+      "family": "loader",
+      "title": "Unrendered Helm template could not be analysed",
+      "description": "A document in the scan path is a chart template, not a manifest: its resource identity still contains Helm template expressions. Bastion does not guess at template values, so anything it declares is absent from the privilege graph.",
+      "defaultSeverity": "LOW",
+      "defaultConfidence": "HIGH",
+      "remediation": "Render the chart and scan the output: `helm template ./chart > rendered.yaml && bastion scan rendered.yaml`.",
+      "falsePositiveNote": "Detected from the resource's identity (kind, name, namespace), not from the presence of braces anywhere in the file. Correctly rendered charts routinely contain '{{ }}' inside Grafana dashboards and Prometheus alert annotations, and skipping those files would silently discard real RBAC."
     }
   ]
 }

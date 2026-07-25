@@ -18,7 +18,7 @@ from bastion.core.graph import (
     TerminalPredicate,
     is_critical_terminal,
 )
-from bastion.core.models import NodeRef, Path, Report, ScanStats
+from bastion.core.models import NodeRef, NodeType, Path, Report, ScanStats
 from bastion.core.risk import assess_report
 from bastion.parsers import loader, network, rbac, workloads
 from bastion.rules import escalation, hygiene, isolation, podsec
@@ -122,8 +122,27 @@ def scan(options: ScanOptions) -> ScanResult:
             "search of a smaller neighbourhood."
         )
 
-    assess_report(report, sa_of_workload=context.sa_of_workload)
+    assess_report(
+        report,
+        sa_of_workload=context.sa_of_workload,
+        admin_equivalent=admin_equivalent_subjects(graph),
+    )
     return ScanResult(report=report, graph=graph, context=context)
+
+
+def admin_equivalent_subjects(graph: PrivilegeGraph) -> set[str]:
+    """Node ids of subjects that already hold cluster-admin.
+
+    Identified by the edge rule H2 emits when a subject is bound to a role
+    granting every verb on every resource. Such a subject cannot escalate,
+    because there is nowhere above it - and the risk model demotes escalation
+    findings on it so they stop burying the binding that granted it.
+    """
+    return {
+        edge.source.id
+        for edge in graph.edges()
+        if edge.rule_id == "H2" and edge.target.node_type is NodeType.CLUSTER_ADMIN
+    }
 
 
 def query_paths(
