@@ -35,6 +35,26 @@ checkov in `docs/COMPARISON.md`. The exercise found and fixed three real bugs:
   overlapping text and text past the viewBox edge, with width estimates unified
   across the generator, the emitter, and the validator.
 
+### Hardened
+
+A dedicated security pass on the untrusted-input surface, with 26 new tests in
+`tests/test_hardening.py` and a `SECURITY.md` policy:
+
+- **Input bounds made real.** A 100,000-file discovery cap and a regular-file
+  check (a FIFO/device with a manifest suffix is skipped, not read) join the
+  existing 20 MB per-file cap. Directory symlinks are explicitly not followed.
+  A YAML alias bomb is verified bounded; a pathologically nested document is
+  caught as a malformed file instead of crashing; the misleading "alias bomb"
+  comment that claimed a non-existent protection was replaced with the real one.
+- **JSON and SARIF are now HTML-embedding-safe.** `<`, `>` and `&` are
+  unicode-escaped, so a resource name like `</script><svg onload=…>` cannot break
+  out of a `<script>` block in a web UI. Output stays valid JSON.
+- **Redaction gap closed.** A value written `key=<base64>` was not redacted
+  because the boundary check excluded `=`; it now is. Redaction is also
+  depth-bounded so it can never overflow the stack on hostile nesting.
+- **Non-finite JSON constants** (`NaN`, `Infinity`) are rejected on the
+  strict-JSON path.
+
 ## [0.1.0] — 2026-07-24
 
 First release. Everything below is new.

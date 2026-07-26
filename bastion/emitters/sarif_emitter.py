@@ -12,11 +12,11 @@ If you need the graph, read the JSON. The SARIF is for the merge gate.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from bastion.core.models import Finding, Path, Report, Severity
 from bastion.core.redaction import redact_value
+from bastion.emitters.json_emitter import html_safe_dumps
 from bastion.rules import catalog
 
 SARIF_VERSION = "2.1.0"
@@ -193,4 +193,7 @@ def build_document(report: Report) -> dict[str, Any]:
 
 
 def render_sarif(report: Report, indent: int = 2) -> str:
-    return json.dumps(build_document(report), indent=indent, ensure_ascii=False) + "\n"
+    # HTML-safe escaping too: SARIF is often rendered inside web UIs (GitHub code
+    # scanning), and a resource name that looks like markup must not be able to
+    # break out of an embedding. Still valid JSON.
+    return html_safe_dumps(build_document(report), indent=indent) + "\n"

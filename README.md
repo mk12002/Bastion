@@ -13,6 +13,12 @@ calls an API server, and makes no network request at scan time. That is both a
 safety property and the reason its output is deterministic enough to gate a
 merge on.
 
+<p align="center">
+  <img src="content/assets/linter-vs-graph.svg" alt="Left: a per-resource linter reports seven disconnected warnings. Right: Bastion reports one connected path from a CI ServiceAccount to cluster-admin, with every step labeled." width="100%">
+</p>
+
+<p align="center"><em>Same cluster. A linter sees seven disconnected warnings; Bastion sees the one sentence that matters.</em></p>
+
 ---
 
 ## The problem, in three sentences
@@ -317,20 +323,54 @@ one at a time. Bastion found 47 escalation paths on the same input, including
 `cert-manager/cert-manager-cainjector → cluster-admin`. Full method and numbers:
 [`docs/COMPARISON.md`](docs/COMPARISON.md).
 
+<p align="center">
+  <img src="content/assets/three-facts.svg" alt="9 real Helm charts scanned. 0 RBAC findings from a popular linter. 47 escalation paths found by Bastion." width="90%">
+</p>
+
 ---
 
 ## How it works
 
-```
-bastion/
-  core/      models · graph · risk · diff · redaction · engine
-  parsers/   loader (line numbers) · rbac · workloads · network
-  rules/     catalog · escalation (E) · podsec (P) · isolation (N) · hygiene (H)
-  emitters/  json · html (inline SVG) · sarif
+```mermaid
+flowchart LR
+    subgraph parsers["parsers/"]
+        L[loader<br/>line numbers] --> RB[rbac]
+        L --> WL[workloads]
+        L --> NW[network]
+    end
+    subgraph core["core/"]
+        G[privilege graph<br/>deterministic BFS]
+        RK[risk model<br/>path-aware scoring]
+    end
+    subgraph rules["rules/"]
+        E[escalation E1–E14]
+        P[podsec P1–P8]
+        N[isolation N1–N3]
+        H[hygiene H1–H5]
+    end
+    subgraph emitters["emitters/"]
+        J[JSON]
+        HT[HTML + inline SVG]
+        SA[SARIF 2.1.0]
+    end
+    RB --> G
+    WL --> G
+    NW --> G
+    G --> E --> G
+    G --> P
+    G --> RK
+    E --> RK
+    RK --> J
+    RK --> HT
+    RK --> SA
+    style G fill:#eaf4ec,stroke:#3f8f57
+    style RK fill:#e8effb,stroke:#2f5fbf
 ```
 
 Parse → build the privilege graph → derive escalation edges → find shortest
-paths to critical terminals → score with graph context → emit.
+paths to critical terminals → score with graph context → emit. Dependency
+direction is one-way: `parsers`, `rules` and `emitters` all depend on `core`;
+`core` depends on nothing internal.
 
 Two design decisions worth knowing:
 
@@ -357,7 +397,7 @@ misconfigured *declarative manifests*, never exploit tooling, enforced by
 
 ```bash
 pip install -e ".[dev]"
-pytest                                   # 460 tests
+pytest                                   # 530+ tests
 ruff check . && mypy bastion
 python tools/generate_docs_assets.py     # after changing report rendering
 ```
@@ -369,10 +409,26 @@ Good first issues: add an escalation rule, add a controller kind to
 
 ## Security
 
-Bastion reads untrusted manifests. It never executes them, never contacts a
-cluster, and redacts anything credential-shaped on the way out.
-[`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) is Bastion's threat model for
-itself.
+Bastion reads untrusted input, so its own hardening is part of the job. Each
+guarantee below is enforced by a test in
+[`tests/test_hardening.py`](tests/test_hardening.py), run in CI on every commit:
+
+- **No code execution.** Safe YAML loader (no `!!python/object` RCE); an AST check
+  bans `eval`/`exec`/`subprocess`; a payload test asserts nothing runs.
+- **No network, ever.** An AST check bans socket/HTTP/kubernetes imports, and a CI
+  job runs a full scan with sockets disabled.
+- **Bounded resources.** 20 MB/file and 100k-file caps; a YAML alias bomb is
+  verified bounded; deep nesting is caught as malformed, not a crash; regexes are
+  proven non-backtracking.
+- **No report injection.** Every user value is HTML-escaped in HTML/SVG; JSON and
+  SARIF unicode-escape `< > &` so they are safe even embedded in a web UI.
+- **Secrets never leak.** Parsers never read Secret `data`/`stringData`; output is
+  scrubbed of tokens and base64 blobs as a second layer.
+- **No path escape.** Directory symlinks are not followed; non-regular files are
+  skipped; writes go only to the chosen `--out` directory.
+
+Full detail in [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md); reporting policy in
+[`SECURITY.md`](SECURITY.md).
 
 If you find an escalation path in a real project's shipped manifests, **disclose
 it privately to those maintainers**. Do not publish an exploit and do not name a
@@ -387,6 +443,7 @@ project on an unverified finding.
 | [`docs/VISION.md`](docs/VISION.md) | What Bastion is, who it is for, and explicitly what it is not |
 | [`docs/PRIOR_ART.md`](docs/PRIOR_ART.md) | Honest comparison with existing tools, and which of their ideas were adopted |
 | [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | Bastion's threat model for itself, and how each guarantee is enforced |
+| [`SECURITY.md`](SECURITY.md) | Vulnerability reporting policy and the hardening guarantees |
 | [`docs/CI_RECIPES.md`](docs/CI_RECIPES.md) | Gate recipes for GitHub, GitLab, Jenkins, pre-commit |
 | [`docs/CALIBRATION.md`](docs/CALIBRATION.md) | Results of calibrating against 9 real public Helm charts |
 | [`docs/COMPARISON.md`](docs/COMPARISON.md) | Reproducible head-to-head vs kube-score and checkov |

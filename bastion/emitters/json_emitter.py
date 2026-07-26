@@ -89,7 +89,22 @@ def headline_sentence(report: Report) -> str:
     )
 
 
+#: Characters that must be unicode-escaped so the JSON is safe to embed inside an
+#: HTML ``<script>`` block. A resource name like ``</script><svg onload=...>`` is
+#: valid JSON but would break out of a script context; escaping the three
+#: HTML-significant characters keeps the JSON byte-for-byte valid while removing
+#: any way to break out of an embedding. json.dumps does not do this itself.
+_HTML_UNSAFE = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026"}
+
+
+def html_safe_dumps(document: object, indent: int = 2) -> str:
+    """``json.dumps`` with ``< > &`` escaped, so the output is safe to embed."""
+    text = json.dumps(document, indent=indent, ensure_ascii=False, sort_keys=False)
+    for char, escape in _HTML_UNSAFE.items():
+        text = text.replace(char, escape)
+    return text
+
+
 def render_json(report: Report, indent: int = 2) -> str:
     """Serialise the report. Trailing newline included, for clean diffs."""
-    document = build_document(report)
-    return json.dumps(document, indent=indent, ensure_ascii=False, sort_keys=False) + "\n"
+    return html_safe_dumps(build_document(report), indent=indent) + "\n"

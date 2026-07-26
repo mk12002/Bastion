@@ -106,17 +106,37 @@ def _boxes_overlap(a, b) -> bool:
     return x > 1.5 and y > 1.5  # a shared area of a couple of px in both axes
 
 
-@pytest.mark.parametrize("name", sorted(EXPECTED_IMAGES))
-def test_svg_has_no_overlapping_text(name):
+#: Blog/social hero images live in content/assets and share the same generator
+#: helpers, so they get the same geometry guarantee.
+CONTENT_ASSETS = REPO / "content" / "assets"
+
+
+def _all_svgs() -> list[Path]:
+    svgs = [IMAGES / name for name in sorted(EXPECTED_IMAGES)]
+    if CONTENT_ASSETS.is_dir():
+        svgs += sorted(CONTENT_ASSETS.glob("*.svg"))
+    return svgs
+
+
+@pytest.mark.parametrize("svg_path", _all_svgs(), ids=lambda p: p.name)
+def test_svg_has_no_overlapping_text(svg_path):
     """The complaint that motivated this test: text drawn on top of text."""
-    boxes = _text_boxes((IMAGES / name).read_text(encoding="utf-8"))
+    boxes = _text_boxes(svg_path.read_text(encoding="utf-8"))
     collisions = [
         (a[0], b[0])
         for i, a in enumerate(boxes)
         for b in boxes[i + 1 :]
         if _boxes_overlap(a, b)
     ]
-    assert collisions == [], f"{name} has overlapping text: {collisions[:5]}"
+    assert collisions == [], f"{svg_path.name} has overlapping text: {collisions[:5]}"
+
+
+@pytest.mark.parametrize("svg_path", _all_svgs(), ids=lambda p: p.name)
+def test_svg_asset_stays_within_the_viewbox(svg_path):
+    svg = svg_path.read_text(encoding="utf-8")
+    view_width = float(re.search(r'viewBox="0 0 ([\d.]+)', svg).group(1))
+    overflowing = [(t, x1) for t, _x0, x1, _tp, _bt in _text_boxes(svg) if x1 > view_width + 2]
+    assert overflowing == [], f"{svg_path.name} text past the edge: {overflowing[:5]}"
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED_IMAGES))

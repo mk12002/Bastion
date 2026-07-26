@@ -16,6 +16,7 @@ import io
 import json
 import os
 import re
+import stat
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path as FsPath
@@ -32,6 +33,26 @@ MANIFEST_SUFFIXES = (".yaml", ".yml", ".json")
 ALWAYS_SKIPPED_DIRS = frozenset(
     {".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv", ".tox", ".mypy_cache"}
 )
+
+# --------------------------------------------------------------------------
+# Resource bounds.
+#
+# Bastion reads untrusted input, so every loop over that input is bounded. A
+# hostile or merely enormous manifest tree must degrade into a truncated,
+# clearly-labelled report — never an unbounded memory allocation or a hang.
+# --------------------------------------------------------------------------
+
+#: Largest single file Bastion will read. A manifest larger than this is almost
+#: certainly not a manifest; reading it is a denial-of-service invitation.
+DEFAULT_MAX_FILE_BYTES = 20 * 1024 * 1024
+
+#: Most manifest files Bastion will enumerate in one scan. Bounds the memory of
+#: discovery against a pathological directory tree. Hitting it is reported.
+DEFAULT_MAX_FILES = 100_000
+
+#: Unrendered Helm template markers. A file containing these is not a manifest
+#: yet; parsing it would be guesswork.
+_HELM_TEMPLATE = re.compile(r"\{\{[-\s]*[^}]*\}\}")
 
 #: Unrendered Helm template markers. A file containing these is not a manifest
 #: yet; parsing it would be guesswork.
@@ -277,8 +298,18 @@ class GitignoreFilter:
 # --------------------------------------------------------------------------
 
 
-def discover_manifests(target: FsPath, respect_gitignore: bool = True) -> list[FsPath]:
-    """Recursively find manifest files under ``target``, deterministically ordered."""
+def discover_manifests(
+    target: FsPath,
+    respect_gitignore: bool = True,
+    max_files: int = DEFAULT_MAX_FILES,
+) -> list[FsPath]:
+    """Recursively find manifest files under ``target``, deterministically ordered.
+
+    Directory symlinks are not followed (``os.walk`` default, made explicit),
+    which prevents a symlink loop from hanging the walk and a symlink out of the
+    tree from silently pulling in unrelated files. Enumeration stops at
+    ``max_files`` so a pathological tree cannot exhaust memory during discovery.
+    """
     target = target.resolve()
     if target.is_file():
         return [target]
@@ -287,7 +318,7 @@ def discover_manifests(target: FsPath, respect_gitignore: bool = True) -> list[F
 
     ignore = GitignoreFilter.from_root(target) if respect_gitignore else GitignoreFilter(target)
     results: list[FsPath] = []
-    for dirpath, dirnames, filenames in os.walk(target):
+    for dirpath, dirnames, filenames in os.walk(target, followlinks=False):
         here = FsPath(dirpath)
         dirnames[:] = sorted(
             d
@@ -301,6 +332,8 @@ def discover_manifests(target: FsPath, respect_gitignore: bool = True) -> list[F
             if ignore.ignored(path, is_dir=False):
                 continue
             results.append(path)
+            if len(results) >= max_files:
+                return results
     return results
 
 
@@ -310,10 +343,22 @@ def discover_manifests(target: FsPath, respect_gitignore: bool = True) -> list[F
 
 
 def _yaml() -> YAML:
+    """A round-trip YAML parser configured for safety on untrusted input.
+
+    ``typ="rt"`` is a safe loader: it never constructs arbitrary Python objects,
+    so there is no ``!!python/object`` remote-code-execution path (the class of
+    bug that made ``yaml.load`` infamous). It does resolve anchors and aliases,
+    but as *shared references*, so a billion-laughs alias bomb produces an
+    in-memory structure whose size is linear in the source — and Bastion only
+    ever reads specific keys from it (``metadata.name``, ``rules[i].verbs``…),
+    never deep-copies or fully serialises it, so the classic exponential blow-up
+    on traversal cannot be triggered. ``test_hardening.py`` verifies both.
+
+    Duplicate keys are tolerated rather than fatal, because real cluster exports
+    occasionally contain them and a crashed scan helps nobody.
+    """
     parser = YAML(typ="rt")
     parser.preserve_quotes = True
-    # Bastion never re-emits input, but an accidental alias bomb should not be
-    # able to expand indefinitely while loading.
     parser.allow_duplicate_keys = True
     return parser
 
@@ -328,9 +373,15 @@ def _relpath(path: FsPath, root: FsPath) -> str:
 def load_documents(
     paths: Iterable[FsPath],
     root: FsPath,
-    max_bytes: int = 20 * 1024 * 1024,
+    max_bytes: int = DEFAULT_MAX_FILE_BYTES,
 ) -> LoadResult:
-    """Parse every file, expanding ``List`` documents and recording failures."""
+    """Parse every file, expanding ``List`` documents and recording failures.
+
+    Every failure mode is contained: an over-size file, a non-regular file (a
+    FIFO or device that would block a read), an unreadable file, a syntactically
+    broken file, or a pathologically nested one all produce a warning and, where
+    appropriate, a LOW finding — never an exception that stops the scan.
+    """
     result = LoadResult()
     parser = _yaml()
     root = root.resolve()
@@ -340,7 +391,15 @@ def load_documents(
         rel = _relpath(path, root)
         template_reported = False
         try:
-            if path.stat().st_size > max_bytes:
+            info = path.stat()
+            # Read only regular files. A FIFO, socket or character device with a
+            # manifest suffix would otherwise block the read indefinitely or
+            # stream unbounded data; `stat` reports st_size 0 for them, so the
+            # size check below would not catch it.
+            if not stat.S_ISREG(info.st_mode):
+                result.warnings.append(f"{rel}: skipped, not a regular file")
+                continue
+            if info.st_size > max_bytes:
                 result.warnings.append(f"{rel}: skipped, larger than {max_bytes} bytes")
                 continue
             text = path.read_text(encoding="utf-8", errors="replace")
@@ -364,8 +423,8 @@ def load_documents(
         # template explanation when parsing actually failed.
         docs: list[Any]
         try:
-            docs = list(parser.load_all(io.StringIO(text)))
-        except (YAMLError, Exception) as exc:  # noqa: B014 - ruamel raises broadly
+            docs = _parse_all(parser, text)
+        except (YAMLError, RecursionError, ValueError, Exception) as exc:  # noqa: B014 - ruamel raises broadly
             fallback = _json_fallback(text)
             if fallback is not None:
                 docs = fallback
@@ -427,12 +486,36 @@ def _is_unrendered(doc: LoadedDocument) -> bool:
     return "{{" in identity or "}}" in identity
 
 
+def _parse_all(parser: YAML, text: str) -> list[Any]:
+    """Parse a multi-document string, materialising every document eagerly.
+
+    Materialising here (``list(...)``) rather than yielding lazily means a
+    parse error — including a ``RecursionError`` from a pathologically nested
+    document — is raised *inside* the caller's ``try`` where it is handled as
+    "malformed file", instead of surfacing later during rule evaluation. CPython
+    raises ``RecursionError`` from its default recursion limit well before the C
+    stack is exhausted, so deep nesting degrades to a reported error, not a crash.
+    """
+    return list(parser.load_all(io.StringIO(text)))
+
+
 def _json_fallback(text: str) -> list[Any] | None:
-    """Some exports are strict JSON that ruamel rejects; try json, lose lines."""
+    """Some exports are strict JSON that ruamel rejects; try json, lose lines.
+
+    ``json.loads`` is recursive and will blow the stack on deeply nested input,
+    so a ``RecursionError`` is caught here the same as a parse error. NaN and
+    Infinity, which Python's json accepts by default, are rejected — they are
+    not valid Kubernetes field values and only serve to surprise downstream code.
+    """
     try:
-        return [json.loads(text)]
-    except (ValueError, TypeError):
+        return [json.loads(text, parse_constant=_reject_constant)]
+    except (ValueError, TypeError, RecursionError):
         return None
+
+
+def _reject_constant(_: str) -> Any:  # pragma: no cover - defensive
+    """Reject NaN/Infinity from JSON; they are not valid Kubernetes values."""
+    raise ValueError("non-finite JSON constant")
 
 
 def _first_line(message: str) -> str:

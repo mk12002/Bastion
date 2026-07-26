@@ -84,7 +84,15 @@ fetch, no CDN. Opening one makes zero network requests.
 Every value interpolated into it — resource names, namespaces, file paths — is
 HTML-escaped. Resource names come from untrusted input and a manifest may
 legitimately contain a name that looks like markup, so this is a real injection
-boundary and it is tested against a hostile name.
+boundary and it is tested against a battery of hostile names (`<script>`,
+`"><img onerror=...>`, `</title></svg>...`).
+
+The JSON and SARIF reports go one step further: the three HTML-significant
+characters `<`, `>` and `&` are unicode-escaped (`<` …). This keeps the
+output byte-for-byte valid JSON while making it safe even when a web UI — GitHub
+code scanning, a dashboard — embeds it inside a `<script>` block, where a raw
+`</script>` in a resource name would otherwise break out. Tested in
+`test_hardening.py::test_json_and_sarif_remain_valid_after_html_escaping`.
 
 ### 6. Bastion writes only where told
 
@@ -101,7 +109,7 @@ byte-identical, which is also tested.
 
 | Risk | Assessment |
 |---|---|
-| **Denial of service via crafted input** | A YAML bomb or a pathological graph could consume time or memory. Mitigated by a file-size limit, `--max-depth`, a per-terminal alternates cap, and a global expansion budget that degrades to a truncated-but-labelled report. Not eliminated: a sufficiently large input directory will be slow. Bastion is not intended to run on untrusted input as a network service. |
+| **Denial of service via crafted input** | Every loop over untrusted input is bounded: a 20 MB per-file cap, a 100,000-file discovery cap, `--max-depth`, a per-terminal alternates cap, and a global graph-expansion budget that degrades to a truncated-but-labelled report. A YAML alias bomb ("billion laughs") is contained because the round-trip loader resolves aliases as shared references (verified bounded in `test_hardening.py`); a pathologically deep document is caught as a malformed file rather than crashing; a FIFO or device with a manifest suffix is skipped rather than blocking a read. Not eliminated: a sufficiently large *valid* input directory will be slow. Bastion is not intended to run on untrusted input as a network service. |
 | **A false negative read as assurance** | The most likely real harm. A clean scan means *no path was found in the manifests provided*. Mitigated by stating five assumptions in every report, in the CLI, in the HTML footer and in the README. Not eliminated: people skim. |
 | **A false positive causing a real grant to be removed** | Every finding names the exact rule and binding, cites file and line, and carries a false-positive note. Confidence is lowered when a precondition is unproven. Still, someone may delete a grant a controller needs. |
 | **Dependency compromise** | One runtime dependency (`ruamel.yaml`). Small surface, but not zero. Pin it in any environment where that matters. |
