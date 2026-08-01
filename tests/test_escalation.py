@@ -303,3 +303,63 @@ def test_every_escalation_rule_has_a_fixture_that_fires_it(rule_id):
     for directory in directories:
         fired |= rule_ids(report(directory))
     assert rule_id in fired, f"{rule_id} does not fire on any fixture"
+
+
+# --------------------------------------------------------------------------
+# E6/E7 - privilege-escalation prevention stated as a COMPUTED result
+# (turns the old heuristic hedge into a decided statement; additive, never
+# suppresses a finding). See _subject_holds_admin_equivalent.
+# --------------------------------------------------------------------------
+
+
+def test_e6_prevention_caveat_is_computed_not_a_hedge():
+    """The chain fixture's controller-sa can create ClusterRoleBindings but holds
+    neither escalate nor admin, so Bastion must *compute* that prevention applies
+    and mark the edge MEDIUM — not merely ask the reader to 'confirm'."""
+    e6 = [e for e in graph_edges("chain") if e.rule_id == "E6"]
+    assert e6, "the chain fixture must produce an E6 edge"
+    edge = e6[0]
+    assert edge.confidence is Confidence.MEDIUM
+    assert "Bastion computed that the subject does not already hold" in edge.justification
+    # the old heuristic hedge must be gone
+    assert "confirm whether that check applies" not in edge.justification
+
+
+def test_e6_with_escalate_verb_is_unconditional_high(tmp_path):
+    """A subject that also holds the escalate verb faces no prevention: HIGH."""
+    (tmp_path / "m.yaml").write_text(
+        """
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: promoter, namespace: app}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: rbac-writer}
+rules:
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterrolebindings", "clusterroles"]
+    verbs: ["create", "escalate"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: promoter-writes-rbac}
+subjects: [{kind: ServiceAccount, name: promoter, namespace: app}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: rbac-writer}
+""",
+        encoding="utf-8",
+    )
+    from bastion.core import engine
+    from bastion.rules.context import AnalysisOptions
+
+    rep = engine.scan(
+        engine.ScanOptions(
+            target=tmp_path,
+            analysis=AnalysisOptions(include_system=False),
+            timestamp="2026-01-01T00:00:00Z",
+        )
+    ).report
+    e6 = [f for f in rep.findings if f.rule_id == "E6"]
+    assert e6, "E6 must fire"
+    assert e6[0].confidence is Confidence.HIGH
+    assert any("switches off" in d for d in e6[0].details)

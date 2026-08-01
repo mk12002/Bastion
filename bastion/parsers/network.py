@@ -247,16 +247,28 @@ class AdmissionPolicy:
     name: str
     enforcing: bool
     pod_security: bool
-    namespaces: frozenset[str]
+    #: Namespaces this policy covers. ``None`` means cluster-wide (all
+    #: namespaces); a frozenset means exactly those — and an *empty* frozenset
+    #: means it covers none (e.g. a rule restricted only by an unresolvable
+    #: label ``namespaceSelector``), which is distinct from cluster-wide.
+    namespaces: frozenset[str] | None
     mode: str
+    #: Namespaces explicitly excluded (Kyverno/Gatekeeper ``exclude`` blocks).
+    #: Meaningful when ``namespaces`` is ``None`` (otherwise cluster-wide).
+    excluded_namespaces: frozenset[str] = frozenset()
 
     @property
     def silences_e2(self) -> bool:
         return self.enforcing and self.pod_security
 
     def covers(self, namespace: str | None) -> bool:
-        if not self.namespaces:
-            return True  # cluster-wide
+        if namespace is not None and namespace in self.excluded_namespaces:
+            return False
+        if self.namespaces is None:  # cluster-wide
+            if namespace is None:
+                # a cluster-wide grant is fully covered only if nothing is excluded
+                return not self.excluded_namespaces
+            return True
         if namespace is None:
             return False
         return namespace in self.namespaces
@@ -362,34 +374,99 @@ def _is_enforce(value: Any) -> bool:
     return isinstance(value, str) and value.strip().lower() == "enforce"
 
 
+def _kyverno_namespaces(block: Any) -> set[str]:
+    """Namespaces named in a Kyverno ``match``/``exclude`` block, across the
+    ``any``/``all`` conditions and the legacy flat ``resources`` form."""
+    out: set[str] = set()
+    if not isinstance(block, dict):
+        return out
+    conditions: list[dict] = []
+    for key in ("any", "all"):
+        seq = block.get(key)
+        if isinstance(seq, list):
+            conditions.extend(c for c in seq if isinstance(c, dict))
+    if "resources" in block:  # legacy flat form
+        conditions.append(block)
+    for cond in conditions:
+        res = cond.get("resources")
+        if isinstance(res, dict):
+            ns = res.get("namespaces")
+            if isinstance(ns, list):
+                out.update(str(n) for n in ns if isinstance(n, str))
+    return out
+
+
+def _kyverno_has_namespace_selector(block: Any) -> bool:
+    """True if a match block restricts by ``namespaceSelector`` (label-based).
+    Bastion cannot resolve labels to concrete namespaces, so such a rule is
+    treated as restricted-to-an-unknown-set — it never establishes cluster-wide
+    coverage, which keeps E2 firing where coverage is unproven (the safe side)."""
+    if not isinstance(block, dict):
+        return False
+    conditions: list[dict] = []
+    for key in ("any", "all"):
+        seq = block.get(key)
+        if isinstance(seq, list):
+            conditions.extend(c for c in seq if isinstance(c, dict))
+    if "resources" in block:
+        conditions.append(block)
+    return any(
+        isinstance(c.get("resources"), dict) and "namespaceSelector" in c["resources"]
+        for c in conditions
+    )
+
+
 def _parse_kyverno(doc: LoadedDocument, spec: dict) -> AdmissionPolicy:
     """A Kyverno (Cluster)Policy blocks only in ``Enforce`` mode with a validate
     rule that references pod security. Default mode is Audit, so an unspecified
-    action does not silence E2."""
+    action does not silence E2. A ClusterPolicy's rules may narrow coverage with
+    ``match``/``exclude`` namespaces, which is honoured; a ``namespaceSelector``
+    (label-based) cannot be resolved offline, so it does not widen coverage."""
     rules = spec.get("rules")
     rules = rules if isinstance(rules, list) else []
-    enforcing = _is_enforce(spec.get("validationFailureAction"))  # deprecated top-level
-    validate_nodes: list[Any] = []
+    top_enforce = _is_enforce(spec.get("validationFailureAction"))  # deprecated top-level
+    policy_enforcing = False
+    policy_pod_security = False
+    covered: set[str] = set()  # match namespaces of enforcing pod-security rules
+    excluded: set[str] = set()
+    cluster_wide_ps = False  # an enforcing pod-security rule with no namespace restriction
     for rule in rules:
         if not isinstance(rule, dict):
             continue
         validate = rule.get("validate")
-        if isinstance(validate, dict):
-            validate_nodes.append(validate)
-            if _is_enforce(validate.get("failureAction")):  # Kyverno 1.10+ per-rule
-                enforcing = True
-        if _is_enforce(rule.get("failureAction")):
-            enforcing = True
-    # Only a validate rule blocks admission; mutate/generate-only never does.
-    enforcing = enforcing and bool(validate_nodes)
-    pod_security = _has_pod_security(_pod_security_blob(validate_nodes))
+        if not isinstance(validate, dict):
+            continue  # only a validate rule blocks admission
+        rule_enforce = (
+            top_enforce
+            or _is_enforce(validate.get("failureAction"))  # Kyverno 1.10+ per-rule
+            or _is_enforce(rule.get("failureAction"))
+        )
+        rule_ps = _has_pod_security(_pod_security_blob([validate]))
+        policy_enforcing = policy_enforcing or rule_enforce
+        policy_pod_security = policy_pod_security or rule_ps
+        if rule_enforce and rule_ps:
+            match = rule.get("match")
+            excluded |= _kyverno_namespaces(rule.get("exclude"))
+            match_ns = _kyverno_namespaces(match)
+            if match_ns:
+                covered |= match_ns
+            elif not _kyverno_has_namespace_selector(match):
+                cluster_wide_ps = True  # no namespace restriction at all
+    covered -= excluded
+    namespaces: frozenset[str] | None
     if doc.kind == "Policy":
         namespaces = frozenset({doc.namespace or "default"})
+        excluded_ns: frozenset[str] = frozenset()
+    elif cluster_wide_ps:
+        namespaces = None  # cluster-wide, minus any explicit excludes
+        excluded_ns = frozenset(excluded)
     else:
-        namespaces = frozenset()  # ClusterPolicy: cluster-wide (scope note in ROADMAP)
+        namespaces = frozenset(covered)  # limited to matched namespaces (may be empty)
+        excluded_ns = frozenset()
     return AdmissionPolicy(
-        doc.kind, doc.name, enforcing, pod_security, namespaces,
-        "enforce" if enforcing else "audit/warn (or unspecified)",
+        doc.kind, doc.name, policy_enforcing, policy_pod_security, namespaces,
+        "enforce" if policy_enforcing else "audit/warn (or unspecified)",
+        excluded_ns,
     )
 
 
@@ -406,13 +483,20 @@ def _parse_gatekeeper(doc: LoadedDocument, spec: dict) -> AdmissionPolicy:
         or _has_pod_security(norm_kind)
         or _has_pod_security(_pod_security_blob([spec]))
     )
-    match = spec.get("match")
-    ns = match.get("namespaces") if isinstance(match, dict) else None
-    namespaces = (
-        frozenset(str(n) for n in ns) if isinstance(ns, list) and ns else frozenset()
+    raw_match = spec.get("match")
+    match = raw_match if isinstance(raw_match, dict) else {}
+    ns = match.get("namespaces")
+    namespaces: frozenset[str] | None = (
+        frozenset(str(n) for n in ns) if isinstance(ns, list) and ns else None
+    )
+    excl = match.get("excludedNamespaces")
+    excluded_ns = (
+        frozenset(str(n) for n in excl) if isinstance(excl, list) and excl else frozenset()
     )
     mode = f"enforcementAction={action}" if isinstance(action, str) else "deny (default)"
-    return AdmissionPolicy(doc.kind, doc.name, enforcing, pod_security, namespaces, mode)
+    return AdmissionPolicy(
+        doc.kind, doc.name, enforcing, pod_security, namespaces, mode, excluded_ns
+    )
 
 
 def _parse_admission_policy(doc: LoadedDocument) -> AdmissionPolicy | None:
@@ -429,7 +513,7 @@ def _parse_admission_policy(doc: LoadedDocument) -> AdmissionPolicy | None:
             doc.name,
             enforcing=False,  # cannot be proven from the manifest alone
             pod_security=_has_pod_security(_pod_security_blob([body])),
-            namespaces=frozenset(),
+            namespaces=None,
             mode="present; enforcement not provable from manifest",
         )
     return None

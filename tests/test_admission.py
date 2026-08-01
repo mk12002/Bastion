@@ -199,6 +199,100 @@ spec:
     assert adm.enforces("app") is True
 
 
+def test_kyverno_clusterpolicy_scoped_to_match_namespaces():
+    """A ClusterPolicy whose rule matches only certain namespaces enforces only
+    there — it must not silence E2 cluster-wide."""
+    adm = detect(
+        """
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: privileged-in-prod-only
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: no-privileged
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaces: ["prod", "staging"]
+      validate:
+        message: "no privileged"
+        pattern:
+          spec:
+            containers:
+              - =(securityContext):
+                  =(privileged): "false"
+"""
+    )
+    assert adm.enforces("prod") is True
+    assert adm.enforces("staging") is True
+    assert adm.enforces("dev") is False
+    assert adm.enforces(None) is False  # not cluster-wide
+
+
+def test_kyverno_clusterpolicy_exclude_namespaces_honoured():
+    adm = detect(
+        """
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: privileged-except-kube-system
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: no-privileged
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+      exclude:
+        any:
+          - resources:
+              namespaces: ["kube-system"]
+      validate:
+        message: "no privileged"
+        pattern:
+          spec:
+            =(hostPID): "false"
+"""
+    )
+    assert adm.enforces("app") is True          # covered (cluster-wide minus excludes)
+    assert adm.enforces("kube-system") is False # explicitly excluded
+
+
+def test_kyverno_namespace_selector_does_not_widen_to_cluster_wide():
+    """A label-based namespaceSelector cannot be resolved offline, so it must not
+    be treated as cluster-wide coverage — E2 keeps firing where unproven."""
+    adm = detect(
+        """
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: privileged-by-label
+spec:
+  validationFailureAction: Enforce
+  rules:
+    - name: no-privileged
+      match:
+        any:
+          - resources:
+              kinds: [Pod]
+              namespaceSelector:
+                matchLabels:
+                  tier: restricted
+      validate:
+        message: "no privileged"
+        pattern:
+          spec:
+            =(hostPID): "false"
+"""
+    )
+    assert adm.enforces("anything") is False
+    assert adm.enforces(None) is False
+
+
 def test_namespaced_kyverno_policy_enforces_only_its_namespace():
     adm = detect(
         f"""

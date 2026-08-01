@@ -121,12 +121,13 @@ Read as prose:
    may reference any ClusterRole, including `cluster-admin`.
    *Evidence: `chain.yaml:144`, ClusterRoleBinding `controller-manages-rbac`.*
 
-Note what step 4 also says: *"Kubernetes' privilege-escalation prevention refuses
-a binding that grants permissions the subject does not already hold, unless it
-also has the `escalate` verb; confirm whether that check applies here."* Bastion
-marks that edge MEDIUM confidence, and because a chain is only as strong as its
-weakest link, the whole path is MEDIUM. It does not tell you it is certain when
-it is not.
+Note what step 4 also says: *"Bastion computed that the subject does not already
+hold cluster-admin-equivalent permissions and lacks the `escalate` verb, so
+Kubernetes' privilege-escalation prevention would refuse this binding — unless
+permissions outside the scanned manifests grant them."* Bastion marks that edge
+MEDIUM confidence, and because a chain is only as strong as its weakest link, the
+whole path is MEDIUM. It does not tell you it is certain when it is not — and it
+now states the prevention outcome as a *computed* result, not a guess.
 
 The full JSON, HTML and SARIF for this scan are committed under
 [`docs/samples/`](docs/samples/) — open

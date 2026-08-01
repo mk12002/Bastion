@@ -6,6 +6,45 @@ All notable changes to Bastion are recorded here. The format follows
 
 ## [Unreleased]
 
+### Remediation synthesis
+
+Every escalation finding now carries a labelled least-privilege **suggestion**,
+synthesised from the offending rule (`bastion/rules/remediation.py`): a narrowed
+rule (with a concrete YAML snippet) for a wildcard verb/resource or an
+un-`resourceNames`'d Secret/ConfigMap read, and a removal recommendation for an
+RBAC write. It is explicitly "a starting point, not a drop-in" — the complete
+minimal Role needs the workload's real usage, which manifests don't fully reveal.
+20 new assertions in `tests/test_remediation.py`.
+
+### E6/E7 privilege-escalation prevention is now a computed result
+
+The `escalate`-verb check is no longer a pure heuristic. Bastion computes whether
+the subject already holds cluster-admin-equivalent permissions (`*`/`*`/`*`) in
+the scanned manifests and states the prevention outcome accordingly — decided for
+the cluster-admin case, with an honest scoped assumption otherwise. The report
+now says "Bastion computed that…" instead of "confirm whether that check applies."
+The general non-admin-role delta remains future work (see `docs/ROADMAP.md`).
+
+### Admission scope: Kyverno match/exclude namespaces
+
+Building on the mode/target parsing below, a Kyverno `ClusterPolicy`'s
+`match`/`exclude` namespace lists (and Gatekeeper `excludedNamespaces`) are now
+honoured, so a policy that only covers some namespaces no longer silences E2
+cluster-wide. A label-based `namespaceSelector` is treated as an unresolved
+restriction (never widened to cluster-wide) — the false-negative-safe direction.
+
+### Calibration re-run and checkov head-to-head completed
+
+Re-ran the nine-chart corpus (2026-08) on the mode-parsing engine: 374 manifests,
+210 findings, 57 P0, 49 escalation paths — up from 208/55/47, confirming the
+admission change is monotonic (`docs/CALIBRATION.md`). Completed the checkov
+head-to-head on the same corpus (`docs/COMPARISON.md`): checkov scans the charts
+fine (405 resources, 366 failed checks, ~58 RBAC-relevant) but emits zero
+escalation *paths*; the earlier "0 resources" was a cross-drive tooling artefact,
+now corrected. Includes a verified scope example — checkov flags a namespaced
+RoleBinding as "read all secrets"; Bastion's E4 correctly scopes it to one
+namespace.
+
 ### Admission detection now parses policy rules, not just presence
 
 The largest correctness fix since 0.1.0. Rule E2 (pod creation → node breach)

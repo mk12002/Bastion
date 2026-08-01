@@ -78,9 +78,11 @@ current ledger — including model approximations and deliberate boundaries — 
 - **User-extensible rules.** Rules are Python today, which means contributing one
   means writing code. rbac-police's Rego policy files are a genuinely better
   contributor experience and worth learning from.
-- **Least-privilege synthesis.** Bastion names the rule to delete. Emitting the
-  narrower Role that preserves the workload's stated needs — as `rbac-tool gen`
-  does — is the natural next step.
+- **Least-privilege synthesis.** *First cut shipped:* every escalation finding
+  now carries a labelled narrowing suggestion (a narrowed rule for a wildcard or
+  an un-scoped read, a removal for an RBAC write). Emitting the *complete* minimal
+  Role that preserves the workload's stated needs — as `rbac-tool gen` does —
+  needs observed usage and remains the next step (see [`ROADMAP.md`](ROADMAP.md)).
 - **Opt-in live read.** A `kubectl get -o yaml` ingestion helper with an explicit
   warning. The default stays fully offline, always.
 - **Hypergraph edges.** Some escalations require a conjunction of permissions.

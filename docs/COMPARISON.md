@@ -27,7 +27,11 @@ checkov     -f    corpus/<chart>.yaml --framework kubernetes
 bastion scan      corpus/<chart>.yaml --format json
 ```
 
-Versions: kube-score 1.20.0, checkov (latest via pip, 2026-07), Bastion 0.1.0.
+Versions: helm 3.16.3, checkov 3.3.8 (re-run 2026-08), kube-score 1.20.0,
+Bastion 0.1.0. checkov must be pointed at input on the **same drive** as its
+working directory — a cross-drive `relpath` raises before it scans (this is what
+produced the "0 resources" result in the earlier draft of this page; it was a
+tooling artefact, not a checkov limitation).
 
 ---
 
@@ -35,15 +39,17 @@ Versions: kube-score 1.20.0, checkov (latest via pip, 2026-07), Bastion 0.1.0.
 
 Across all nine charts:
 
-| Tool | Total findings | Findings about RBAC / escalation paths |
-|---|---|---|
-| **kube-score** | 408 | **0** |
-| **checkov** (file mode) | — | **failed to parse the rendered charts** (0 resources scanned) |
-| **Bastion** | 208 | **68 escalation findings across 47 distinct paths** |
+| Tool | Total findings | About RBAC | Escalation *paths* |
+|---|---|---|---|
+| **kube-score** | 408 | **0** (no RBAC checks at all) | **0** |
+| **checkov** | 366 failed checks (405 resources) | ~58 RBAC-relevant | **0** (per-resource lints) |
+| **Bastion** | 210 | the whole tool | **49 paths** (70 escalation findings) |
 
-kube-score generated four hundred findings and not one of them told you that
-argo-cd's application controller can reach cluster-admin. Bastion found nineteen
-paths in argo-cd alone.
+The distinction that matters is the last column. kube-score has no RBAC checks at
+all. checkov *does* — and they fire — but it reports each as a per-resource lint;
+neither tool resolves a **subject → cluster-admin chain**. Bastion found nineteen
+paths in argo-cd alone, each a named identity, a terminal, and the binding in
+between.
 
 ---
 
@@ -66,9 +72,9 @@ the relationships between them.
 | Chart | kube-score findings | of which RBAC/escalation | Bastion escalation paths |
 |---|---|---|---|
 | argo-cd | 107 | 0 | 19 |
-| kube-prometheus-stack | 88 | 0 | 8 |
+| kube-prometheus-stack | 88 | 0 | 9 |
 | kyverno | 70 | 0 | 7 |
-| cert-manager | 45 | 0 | 6 |
+| cert-manager | 45 | 0 | 7 |
 | argo-workflows | 28 | 0 | 4 |
 | ingress-nginx | 27 | 0 | 2 |
 | grafana | 24 | 0 | 0 |
@@ -83,41 +89,48 @@ and it shows exactly the gap Bastion fills.
 ## checkov
 
 **What it is:** a large multi-framework IaC scanner. Unlike kube-score, it *does*
-have RBAC-aware checks — the `CKV2_K8S_1` through `CKV2_K8S_6` graph checks cover
-privilege escalation via RoleBindings, `nodes/proxy` / `pods/exec`, reading all
-secrets, impersonation, webhook control and CSR approval. On Bastion's small
-hand-written `hygiene` fixture, several of them fire correctly.
+have RBAC-aware checks, and on this corpus **they fire**. Across the nine charts
+checkov reported 366 failed checks over 405 resources, of which ~58 are
+RBAC/identity-relevant. The distinct RBAC checks that fired, by count:
 
-**What happened on the real charts:** in this testing, checkov's Kubernetes
-parser reported on **0 resources** for the rendered charts, in both `-f` file
-mode and `-d` directory mode — it did not process cert-manager's 13 ClusterRoles
-at all. Whether this is a version quirk, a CRD-heavy-input issue, or a rendering
-detail, the observed result is that checkov produced no RBAC findings on the
-corpus. (If you can get it to parse these charts, the coverage comparison below
-still holds — the checks are per-resource.)
+| checkov check | What it flags | Fired | Bastion analogue |
+|---|---|---|---|
+| `CKV_K8S_155` | ClusterRole controls admission webhooks | ×7 | E12 |
+| `CKV_K8S_49` | wildcard verbs/resources in a Role | ×4 | H1 |
+| `CKV2_K8S_5` | a subject can "read all secrets" | ×4 | E4 |
+| `CKV_K8S_156` | ClusterRole can approve CSRs | ×1 | E11 |
+| `CKV_K8S_157` | Role/ClusterRole can bind bindings | ×1 | E6 |
+| `CKV_K8S_158` | Role/ClusterRole can escalate roles | ×1 | E7 |
 
-**Where checkov and Bastion genuinely overlap** — and where they differ — on the
-checks that do the same *kind* of thing:
+So checkov genuinely covers the individual escalation *primitives* — this is real
+overlap, and credit is due. The difference is in what each tool does with them.
 
-| checkov check | Bastion rule | Difference |
-|---|---|---|
-| CKV2_K8S_2 `nodes/proxy`, `pods/exec` | E3, E10 | Bastion emits a graph edge and a path, not a per-binding flag |
-| CKV2_K8S_5 read all secrets | E4 | Bastion resolves binding *scope*; checkov flagged a namespaced RoleBinding as "read all secrets" — Bastion correctly rules that out as namespace-scoped |
-| CKV2_K8S_3 impersonate | E5 | Bastion distinguishes wildcard from `resourceNames`-narrowed |
-| CKV_K8S_155 webhook control | E12 | Same signal; Bastion adds the path to cluster-admin |
-| CKV_K8S_156 CSR approval | E11 | Bastion models create+approve as a conjunction and lowers confidence when only one half is present |
-| CKV_K8S_49 wildcard roles | H1 | Comparable |
+**checkov reports the dangerous object; Bastion reports the reachable identity.**
+`CKV_K8S_157`/`158` both fired on the *object* `ClusterRole
+argo-cd-argocd-application-controller` — "this ClusterRole can bind/escalate." True,
+but it does not say *who holds it* or *what it reaches*. Bastion resolves the
+subject and the destination: `ServiceAccount argo-cd/argocd-application-controller
+→ cluster-admin`, one hop, via the ClusterRoleBinding that grants it, cited at
+file and line. One is a property of a YAML object; the other is a path an attacker
+can walk.
+
+**The scope example, now with the real evidence.** checkov's `CKV2_K8S_5` ("no
+ServiceAccount should be able to read all secrets") fired on the **namespaced**
+RoleBinding `argo-cd-argocd-dex-server`. A namespaced RoleBinding cannot grant
+cluster-wide secret read, however permissive the role it names. Bastion's E4 on
+the *same* subject reports it correctly: *"can get/list/watch secrets **namespace
+argo-cd**"* — `cluster_scoped: false`, priority **P1**, and it produces **no path
+to the `<all secrets>` terminal**. checkov overstated a namespace-scoped grant as
+cluster-wide; Bastion's `Grant.matches` enforces the scope boundary, which is the
+difference between a real path and an inflated one. (checkov's check is not
+"wrong" so much as scope-blind — it keys on the binding→role edge without
+resolving that a namespaced binding confines the grant.)
 
 The structural difference, on every row: **checkov reports "this resource is
-dangerous"; Bastion reports "this identity reaches cluster-admin in N steps,
-here is each step and its evidence."** checkov's is a lint; Bastion's is a path.
-
-The scope example is worth dwelling on. checkov's CKV2_K8S_5 fired "No
-ServiceAccount should be able to read all secrets" on a *namespaced* RoleBinding
-that named a wildcard ClusterRole. A namespaced binding cannot grant cluster-wide
-secret read, however permissive the role it names — Bastion enforces this in
-`Grant.matches` and does not raise the finding. Getting binding scope right is
-the difference between a real path and a fabricated one.
+dangerous"; Bastion reports "this identity reaches cluster-admin in N steps, here
+is each step and its evidence."** checkov's is a lint; Bastion's is a path — and
+neither checkov nor kube-score emitted a single cross-resource escalation path on
+the corpus, because neither builds the graph that would reveal one.
 
 ---
 

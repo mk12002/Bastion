@@ -164,13 +164,14 @@ ESCALATION_RULES: tuple[RuleSpec, ...] = (
         Confidence.HIGH,
         "Remove binding-creation rights from workload identities. Where an operator must "
         "manage RBAC, scope it to a namespace and audit the roles it can reference.",
-        "Operators that legitimately manage RBAC will trip this. Note that Kubernetes' "
+        "Operators that legitimately manage RBAC will trip this. Kubernetes' "
         "privilege-escalation prevention blocks granting permissions the subject does not "
-        "already hold unless it also has the escalate verb - Bastion states this caveat in "
-        "the edge justification and lowers confidence when escalate is absent. This is a "
-        "heuristic, not the real check: Bastion does not compute the permission *delta* the "
-        "API server evaluates (subject's current permissions vs. the role being bound), so it "
-        "cannot prove the binding would be accepted. It flags the risk and defers the verdict.",
+        "already hold unless it also has the escalate verb. Bastion computes the part of that "
+        "check it can decide soundly - whether the subject already holds cluster-admin-equivalent "
+        "permissions in the scanned manifests, which is exactly what a binding to cluster-admin "
+        "would grant - and states the outcome as a computed result, HIGH when prevention does not "
+        "apply and MEDIUM when it would (absent permissions Bastion cannot see). The general "
+        "rule-by-rule delta against a non-admin target role is not yet computed.",
     ),
     _spec(
         "E7",
@@ -182,10 +183,11 @@ ESCALATION_RULES: tuple[RuleSpec, ...] = (
         Confidence.HIGH,
         "Remove write access to RBAC resources from workload identities; manage roles through "
         "a reviewed GitOps pipeline instead.",
-        "Same operator caveat as E6, and the same privilege-escalation-prevention caveat: "
+        "Same operator caveat as E6, and the same privilege-escalation-prevention handling: "
         "without the escalate verb the API server refuses writes that grant permissions the "
-        "subject lacks. As with E6 this is a heuristic on the escalate verb, not a computed "
-        "permission delta, so it flags the risk rather than asserting the write would succeed.",
+        "subject lacks. As with E6, Bastion computes whether the subject already holds "
+        "cluster-admin-equivalent permissions and states the prevention outcome accordingly; the "
+        "general non-admin-role delta is future work.",
     ),
     _spec(
         "E8",

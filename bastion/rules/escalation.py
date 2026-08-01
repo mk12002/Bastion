@@ -33,7 +33,7 @@ from bastion.core.models import (
     Severity,
 )
 from bastion.parsers.rbac import Grant
-from bastion.rules import catalog
+from bastion.rules import catalog, remediation
 from bastion.rules.context import AnalysisContext
 
 T = TypeVar("T")
@@ -231,6 +231,51 @@ def _has_escalate_verb(ctx: AnalysisContext, grant: Grant) -> bool:
     return False
 
 
+def _subject_holds_admin_equivalent(ctx: AnalysisContext, grant: Grant) -> bool:
+    """Does the subject already hold ``*``/``*``/``*`` in the scanned manifests?
+
+    This is the one part of Kubernetes' privilege-escalation-prevention *delta*
+    Bastion can compute soundly: the API server permits a binding without the
+    ``escalate`` verb only when the subject already holds the permissions being
+    granted, and for a binding that reaches cluster-admin those permissions are
+    everything. So an admin-equivalent subject faces no prevention; any other
+    subject does (unless permissions outside the manifests grant them). The
+    general rule-by-rule delta against an arbitrary target role remains future
+    work — see docs/ROADMAP.md — because getting it wrong would hide a finding.
+    """
+    for other in ctx.rbac.grants_for(grant.subject):
+        rule = other.rule
+        if rule.has_wildcard_verb and rule.has_wildcard_resource and "*" in rule.api_groups:
+            return True
+    return False
+
+
+def _prevention_caveat(has_escalate: bool, holds_admin: bool, operation: str = "binding") -> str:
+    """The privilege-escalation-prevention note, stated as a *computed* result.
+
+    Turns the old heuristic hedge ("confirm whether that check applies") into a
+    definite statement for the two cases Bastion can decide soundly, and an
+    honest, scoped assumption for the third.
+    """
+    if has_escalate:
+        return (
+            "The subject also holds the escalate or bind verb, which switches off Kubernetes' "
+            "privilege-escalation prevention, so this is unconditional."
+        )
+    if holds_admin:
+        return (
+            "Bastion computed that the subject already holds cluster-admin-equivalent "
+            "permissions (a */*/* rule) in the scanned manifests, so privilege-escalation "
+            f"prevention does not apply to this {operation} and it is unconditional."
+        )
+    return (
+        "Bastion computed that the subject does not already hold cluster-admin-equivalent "
+        f"permissions and lacks the escalate verb, so Kubernetes' privilege-escalation prevention "
+        f"would refuse this {operation} — unless permissions outside the scanned manifests grant "
+        "them. Confidence is therefore MEDIUM."
+    )
+
+
 def _fanout_note(kept: int, total: int, cap: int) -> tuple[str, ...]:
     if total <= cap:
         return ()
@@ -247,11 +292,21 @@ def _fix_hint(grant: Grant) -> tuple[str, ...]:
     reviewer can act on it without first reverse-engineering which of five
     ClusterRoles the permission came from.
     """
-    return (
+    hint = (
         f"To remove this edge: delete the rule `{grant.rule.describe()}` from "
         f"{grant.role_kind} {grant.role_name}, or remove {grant.binding_kind} "
         f"{grant.binding_name}. Check first whether other subjects rely on the same role.",
     )
+    tips = remediation.suggest_narrowing(grant.rule)
+    if not tips:
+        return hint
+    snippet = remediation.render_suggested_rule(grant.rule)
+    suggestion = "Suggested least-privilege change (a starting point, not a drop-in): " + "; ".join(
+        tips
+    ) + "."
+    if snippet:
+        suggestion += f"\nSuggested narrowed rule:\n{snippet}"
+    return hint + (suggestion,)
 
 
 def _parse_sa_resource_name(value: str, default_namespace: str | None) -> tuple[str, str] | None:
@@ -904,15 +959,9 @@ def e6_binding_creation(ctx: AnalysisContext) -> None:
         matched_resources = {resource for _, resource, _ in matched}
         matched_verbs = {verb for verb, _, _ in matched}
         has_escalate = _has_escalate_verb(ctx, grant)
-        confidence = Confidence.HIGH if has_escalate else Confidence.MEDIUM
-        caveat = (
-            "The subject also holds the escalate or bind verb, which switches off Kubernetes' "
-            "privilege-escalation prevention, so this is unconditional."
-            if has_escalate
-            else "Kubernetes' privilege-escalation prevention refuses a binding that grants "
-            "permissions the subject does not already hold, unless the subject also has the "
-            "escalate verb; confirm whether that check applies here."
-        )
+        holds_admin = _subject_holds_admin_equivalent(ctx, grant)
+        confidence = Confidence.HIGH if (has_escalate or holds_admin) else Confidence.MEDIUM
+        caveat = _prevention_caveat(has_escalate, holds_admin)
         cluster_reach = "clusterrolebindings" in matched_resources or (
             grant.cluster_wide and bool(matched_resources & {"clusterroles"})
         )
@@ -992,15 +1041,9 @@ def e7_role_modification(ctx: AnalysisContext) -> None:
         subject_node = grant.subject.to_node()
         matched_resources = {resource for _, resource, _ in matched}
         has_escalate = _has_escalate_verb(ctx, grant)
-        confidence = Confidence.HIGH if has_escalate else Confidence.MEDIUM
-        caveat = (
-            "The subject also holds the escalate verb, so privilege-escalation prevention does "
-            "not apply."
-            if has_escalate
-            else "Kubernetes' privilege-escalation prevention refuses a role write that adds "
-            "permissions the subject does not already hold, unless it also has the escalate "
-            "verb; confirm whether that check applies here."
-        )
+        holds_admin = _subject_holds_admin_equivalent(ctx, grant)
+        confidence = Confidence.HIGH if (has_escalate or holds_admin) else Confidence.MEDIUM
+        caveat = _prevention_caveat(has_escalate, holds_admin, operation="role write")
         cluster_reach = "clusterroles" in matched_resources
 
         if cluster_reach:

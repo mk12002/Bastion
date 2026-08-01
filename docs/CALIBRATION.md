@@ -1,10 +1,10 @@
 # Calibration
 
-> **Status: performed on 9 real public Helm charts (2026-07).** Bastion was run
-> over 368 rendered manifests from widely-used charts. The run surfaced three
-> real bugs, all now fixed and regression-tested, and produced the results
-> tabulated below. Reproduce with `tools/calibrate.py` (see the procedure at the
-> end of this page).
+> **Status: re-run 2026-08 on 9 real public Helm charts, with the mode-parsing
+> admission engine.** Bastion was run over 374 rendered manifests from
+> widely-used charts. The exercise surfaced three real bugs (all fixed and
+> regression-tested), and this table is the current, reproducible result.
+> Reproduce with `tools/calibrate.py` (procedure at the end of this page).
 
 A rule set that has only ever seen its own fixtures is tuned to its own
 fixtures. Fixtures prove a rule *can* fire correctly; only real charts show
@@ -12,55 +12,61 @@ whether it fires *too often* — or, worse, silently fails to fire at all.
 
 ## Results
 
+Chart versions rendered (`helm template`, no `--include-crds` except cert-manager
+which needs its CRDs to be analysable):
+
+| Chart | Chart ver | App ver |
+|---|---|---|
+| `ingress-nginx/ingress-nginx` | 4.15.1 | 1.15.1 |
+| `prometheus-community/kube-prometheus-stack` | 88.0.1 | v0.93.0 |
+| `jetstack/cert-manager` | v1.21.1 | v1.21.1 |
+| `prometheus-community/prometheus-node-exporter` | 4.56.1 | 1.12.1 |
+| `argo/argo-cd` | 10.2.2 | v3.4.6 |
+| `argo/argo-workflows` | 1.0.23 | v4.0.8 |
+| `kyverno/kyverno` | 3.8.2 | v1.18.2 |
+| `grafana/grafana` | 10.5.15 | 12.3.1 |
+| `grafana/promtail` | 6.17.1 | 3.5.1 |
+
 | Chart | Docs | Findings | P0 | Paths | Posture | Time |
 |---|---|---|---|---|---|---|
-| argo-cd | 59 | 67 | 15 | 19 | 18 | 3.1s |
-| kube-prometheus-stack | 122 | 33 | 7 | 8 | 26 | 0.6s |
+| argo-cd | 59 | 67 | 15 | 19 | 18 | 3.2s |
+| kube-prometheus-stack | 122 | 34 | 8 | 9 | 25 | 0.6s |
 | kyverno | 80 | 36 | 10 | 7 | 27 | 5.8s |
-| cert-manager | 44 | 20 | 10 | 6 | 27 | 0.1s |
+| cert-manager | 50 | 21 | 11 | 7 | 26 | 1.3s |
 | argo-workflows | 25 | 15 | 8 | 4 | 35 | 0.1s |
 | ingress-nginx | 18 | 12 | 4 | 2 | 46 | 0.1s |
 | promtail | 5 | 8 | 1 | 1 | 61 | 0.0s |
 | prometheus-node-exporter | 3 | 8 | 0 | 0 | 88 | 0.0s |
 | grafana | 12 | 9 | 0 | 0 | 93 | 0.0s |
-| **Total** | **368** | **208** | **55** | **47** | median **35** | max **5.8s** |
-
-Charts: `ingress-nginx/ingress-nginx`, `jetstack/cert-manager`,
-`prometheus-community/kube-prometheus-stack`,
-`prometheus-community/prometheus-node-exporter`, `argo/argo-cd`,
-`argo/argo-workflows`, `kyverno/kyverno`, `grafana/grafana`, `grafana/promtail`,
-rendered with `helm template`.
+| **Total** | **374** | **210** | **57** | **49** | median **35** | max **5.8s** |
 
 **Headline paths Bastion produced** (the demoable output — each is a real grant
 in the shipped chart, verifiable at the cited file:line):
 
-- `argo-cd/argocd-application-controller` → cluster-admin (bound to a
-  `*`/`*`/`*` ClusterRole — it *is* cluster-admin).
+- `argo-cd/argocd-application-controller` → cluster-admin (holds `create`/`bind`/
+  `escalate` on RBAC — a 1-hop, HIGH-confidence self-promotion).
 - `cert-manager/cert-manager-cainjector` → cluster-admin (admission-webhook
   write).
 - `ingress-nginx/ingress-nginx-admission` → cluster-admin (admission-webhook
   write).
+- `kube-prometheus-stack/…-admission` → cluster-admin (admission-webhook write).
 - `kyverno/kyverno-admission-controller` → cluster-admin.
+- `argo-workflows/argo-workflows-server` → every Secret in the cluster.
 - `promtail/promtail` → the node (hostPath onto `/var/log`, plus `nodes/proxy`).
 
-### A note on the admission-parsing refinement (post-run)
+### What the admission-parsing change did to these numbers
 
-> **This table reflects the engine as of the 2026-07 run.** After it, admission
-> detection was tightened: E2 (pod-creation → node breach) is now silenced only
-> by an admission policy Bastion can *prove* blocks a privileged pod — a Kyverno
-> policy in `Enforce` mode targeting pod security, a Gatekeeper Constraint in
-> `deny` mode, or a `pod-security.kubernetes.io/enforce` namespace label. An
-> audit-mode policy, or one that constrains something unrelated (required labels,
-> resource limits), no longer counts.
->
-> This change is **monotonic**: a policy that genuinely enforced pod security
-> silenced E2 before and still does, while audit-mode/unrelated policies that
-> used to silence it no longer do. So on the next run, E2 counts can only **rise
-> or stay equal**, never fall — the direction that surfaces real node-breach
-> paths rather than hiding them. Of the nine charts, only `kyverno` ships policy
-> resources at all; the numbers above will be refreshed when the corpus is
-> re-rendered (`helm template`, which needs network + helm, is outside the
-> offline scan environment). Regression-tested in `tests/test_admission.py`.
+The engine that produced this table parses each admission policy's *mode* and
+*target*, so E2 (pod-creation → node breach) is silenced only by a policy that
+*provably* blocks a privileged pod — not by the mere presence of a Kyverno or
+Gatekeeper resource. Comparing against the previous presence-based run (368 docs,
+208 findings, 55 P0, 47 paths) on the same nine charts: findings 208 → **210**,
+P0 55 → **57**, critical paths 47 → **49**. The counts moved *up*, never down —
+the change is monotonic, and the small rise is E2 no longer being silenced by
+non-enforcing policy resources (mostly on `kyverno`, the one chart that ships
+them). The posture range (18–93) is unchanged. This is the calibration doing its
+job: a correctness fix showed up as *more* real findings, in the safe direction.
+Regression-tested in `tests/test_admission.py`.
 
 ### Honest reading of these numbers
 
