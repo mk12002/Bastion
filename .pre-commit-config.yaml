@@ -1,0 +1,44 @@
+# Local pre-commit gate for Bastion.
+#
+#   pip install pre-commit
+#   pre-commit install
+#
+# The lint/format/type hooks keep the tree clean; the final hook runs Bastion
+# against the repo's own fixtures so a rule change that breaks the known-answer
+# escalation path is caught before it is committed.
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-merge-conflict
+      - id: mixed-line-ending
+        args: ["--fix=lf"]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.6.9
+    hooks:
+      - id: ruff            # lint
+        args: ["--fix"]
+      - id: ruff-format     # format
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.11.2
+    hooks:
+      - id: mypy
+        files: ^bastion/
+        additional_dependencies: ["ruamel.yaml>=0.17.32"]
+
+  # Bastion gating itself. Uses the locally installed package (pip install -e .),
+  # so it exercises exactly the code you are about to commit.
+  - repo: local
+    hooks:
+      - id: bastion-escalation-fixture
+        name: bastion — the known escalation path must still trip the gate
+        entry: bash -c 'bastion scan tests/fixtures/escalation --format json --out ./.bastion-precommit --fail-on P0; test $? -eq 1'
+        language: system
+        pass_filenames: false
+        files: ^(bastion/|tests/fixtures/escalation/)

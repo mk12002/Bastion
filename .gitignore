@@ -10,6 +10,8 @@ bastion-report/
 bastion-report.json
 bastion-report.html
 bastion-report.sarif.json
+# Scratch output from the pre-commit gate hook.
+.bastion-precommit/
 
 # ---------------------------------------------------------------------------
 # Python
@@ -101,3 +103,10 @@ rendered-charts/
 corpus/
 calibration-results/
 calibration-results*/
+
+# ---------------------------------------------------------------------------
+# Engineering handbook — a personal learning workspace, not shipped code.
+# Kept out of the repo so the project stays clean; delete this line if the
+# team ever decides to publish the handbook alongside the source.
+# ---------------------------------------------------------------------------
+bastion_breakdown/

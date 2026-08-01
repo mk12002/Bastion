@@ -1,0 +1,78 @@
+name: release
+
+# Publish to PyPI when a version tag is pushed:
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# Uses PyPI Trusted Publishing (OIDC) — no long-lived API token in secrets.
+# Configure the trusted publisher once at
+# https://pypi.org/manage/project/bastion-k8s/settings/publishing/ with:
+#   owner: mk12002   repo: Bastion   workflow: release.yml   environment: pypi
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build sdist + wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+
+      - name: Build
+        run: |
+          pip install build twine
+          python -m build
+          twine check dist/*
+
+      # The tag must match the version declared in pyproject.toml, or a release
+      # ships mislabelled. Fail loudly rather than publish a lie.
+      - name: Tag matches package version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(python -c 'import tomllib,pathlib; print(tomllib.loads(pathlib.Path("pyproject.toml").read_text())["project"]["version"])')"
+          echo "tag=$tag package=$pkg"
+          test "$tag" = "$pkg" || { echo "tag $tag != pyproject version $pkg"; exit 1; }
+
+      # Prove the built wheel is the real, working, offline tool before publish.
+      - name: Installed wheel runs a full offline scan
+        run: |
+          pip install dist/*.whl
+          python - <<'PY'
+          import socket, sys
+          class Blocked(socket.socket):
+              def __init__(self, *a, **k):
+                  raise OSError("network disabled during release verification")
+          socket.socket = Blocked
+          from bastion.cli import main
+          sys.exit(main(["scan", "tests/fixtures/chain", "--format", "json", "--out", "./rel"]))
+          PY
+
+      - uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    name: publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write        # required for trusted publishing (OIDC)
+    steps:
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          name: dist
+          path: dist/
+
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@15c56dba361d8335944d31a2ecd17d700fc7bcbc # v1.12.4

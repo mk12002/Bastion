@@ -66,12 +66,15 @@ manifests*, never exploit code. Absolute, and enforced on every commit.
 
 ## Where it is going
 
-Demand-driven, each item its own cycle against the existing spine.
+Demand-driven, each item its own cycle against the existing spine. The full,
+current ledger — including model approximations and deliberate boundaries — is
+[`ROADMAP.md`](ROADMAP.md).
 
-- **Deeper admission-policy awareness.** Bastion detects PodSecurity labels and
-  the presence of Kyverno/Gatekeeper resources. Actually parsing those policies
-  and downgrading E2 when enforcement is provably present is the single largest
-  accuracy gain available.
+- **Deeper admission-policy awareness.** *Done for the common case:* Bastion now
+  parses Kyverno policy mode and target and Gatekeeper Constraint enforcement,
+  and silences E2 only when enforcement is *provably* present. Remaining depth —
+  Kyverno namespace selectors and CEL `ValidatingAdmissionPolicy` evaluation — is
+  tracked in the roadmap.
 - **User-extensible rules.** Rules are Python today, which means contributing one
   means writing code. rbac-police's Rego policy files are a genuinely better
   contributor experience and worth learning from.

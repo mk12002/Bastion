@@ -512,6 +512,7 @@ def e2_node_breach(ctx: AnalysisContext) -> None:
             if grant.cluster_wide
             else f"namespace {grant.namespace}"
         )
+        absence = ctx.admission.absence_note(unenforced)
         ctx.add_edge(
             Edge(
                 source=subject_node,
@@ -519,7 +520,7 @@ def e2_node_breach(ctx: AnalysisContext) -> None:
                 edge_type=EdgeType.CAN_CREATE,
                 justification=(
                     f"{grant.subject.label()} can {permission} {scope_text}, granted by "
-                    f"{grant.provenance()}. {ctx.admission.describe().capitalize()}, so nothing in "
+                    f"{grant.provenance()}. {absence.capitalize()}, so nothing in "
                     "the scanned input prevents that pod from being privileged, sharing the host "
                     "PID namespace, or mounting a host path. Such a pod can read and write the "
                     "node filesystem, which holds the kubelet credentials and the projected "
@@ -539,16 +540,15 @@ def e2_node_breach(ctx: AnalysisContext) -> None:
                 evidence=grant.evidence,
                 description=(
                     f"{grant.subject.label()} can {permission} {grant.scope_label()} via "
-                    f"{grant.provenance()}, and {ctx.admission.describe()} for namespace(s) "
-                    f"{', '.join(unenforced[:5])}."
+                    f"{grant.provenance()}, and {absence}."
                 ),
                 node=subject_node,
                 cluster_scoped=grant.cluster_wide,
                 details=(
                     f"Grant: {grant.rule.describe()}",
-                    f"Assumption: {ctx.admission.describe()}.",
-                    "Confidence is MEDIUM because admission policy may exist in the cluster "
-                    "without appearing in the scanned manifests.",
+                    f"Assumption: {absence}.",
+                    "Confidence is MEDIUM because an enforcing pod-security admission policy "
+                    "may exist in the cluster without appearing in the scanned manifests.",
                     *_fix_hint(grant),
                 ),
             )

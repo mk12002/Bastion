@@ -50,6 +50,33 @@ jobs:
           bastion diff /tmp/base . --fail-on-new-path
 ```
 
+### The same gate, via the reusable Action
+
+`action.yml` at the repo root packages the install-and-gate steps, so the whole
+job is three lines. Pass `base` to run the diff gate; omit it to run a full scan
+against `fail-on` (default `P0`).
+
+```yaml
+name: rbac
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  escalation-paths:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch the base branch
+        run: git worktree add /tmp/base "origin/${GITHUB_BASE_REF}"
+      - uses: mk12002/Bastion@v0.1.0
+        with:
+          base: /tmp/base            # diff gate; drop this line for a full scan
+          fail-on-new-path: "true"
+          version: "0.1.0"           # pin; omit for latest
+```
+
 ### With a pull-request comment
 
 ```yaml
@@ -149,6 +176,10 @@ bastion:
 
 ## pre-commit
 
+The repository ships a ready-to-use [`.pre-commit-config.yaml`](../.pre-commit-config.yaml)
+that runs ruff, mypy, and a Bastion gate on its own escalation fixture. For your
+own repository, the minimal hook is:
+
 ```yaml
 # .pre-commit-config.yaml
 repos:
@@ -161,6 +192,8 @@ repos:
         pass_filenames: false
         files: '\.(ya?ml)$'
 ```
+
+Install it with `pip install pre-commit && pre-commit install`.
 
 ---
 

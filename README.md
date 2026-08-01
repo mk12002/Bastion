@@ -3,7 +3,7 @@
 **A Kubernetes RBAC and pod-security attack-path analyzer. It reads your
 manifests and tells you who can become cluster-admin, and how.**
 
-[![CI](https://github.com/bastion-sec/bastion/actions/workflows/ci.yml/badge.svg)](https://github.com/bastion-sec/bastion/actions/workflows/ci.yml)
+[![CI](https://github.com/mk12002/Bastion/actions/workflows/ci.yml/badge.svg)](https://github.com/mk12002/Bastion/actions/workflows/ci.yml)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/downloads/)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-green)](LICENSE)
 
@@ -14,7 +14,7 @@ safety property and the reason its output is deterministic enough to gate a
 merge on.
 
 <p align="center">
-  <img src="content/assets/linter-vs-graph.svg" alt="Left: a per-resource linter reports seven disconnected warnings. Right: Bastion reports one connected path from a CI ServiceAccount to cluster-admin, with every step labeled." width="100%">
+  <img src="docs/images/linter-vs-graph.svg" alt="Left: a per-resource linter reports seven disconnected warnings. Right: Bastion reports one connected path from a CI ServiceAccount to cluster-admin, with every step labeled." width="100%">
 </p>
 
 <p align="center"><em>Same cluster. A linter sees seven disconnected warnings; Bastion sees the one sentence that matters.</em></p>
@@ -54,9 +54,16 @@ pip install bastion-k8s
 From source:
 
 ```bash
-git clone https://github.com/bastion-sec/bastion
+git clone https://github.com/mk12002/Bastion
 cd bastion
 pip install -e ".[dev]"
+```
+
+With Docker (offline, non-root; mount your manifests read-only):
+
+```bash
+docker build -t bastion:local .
+docker run --rm -v "$PWD/manifests:/work:ro" bastion:local scan /work --format sarif --stdout
 ```
 
 Requires Python 3.11+. One runtime dependency: `ruamel.yaml`, for line numbers.
@@ -184,6 +191,14 @@ shipped. Bastion compares the base branch against the pull request:
     bastion diff /tmp/base . --fail-on-new-path
 ```
 
+Or use the reusable Action, which installs Bastion and runs the gate for you:
+
+```yaml
+- uses: mk12002/Bastion@v0.1.0
+  with:
+    base: /tmp/base   # omit `base` to run a full scan with `fail-on: P0` instead
+```
+
 The diff is identified by fingerprint, not by file and line, so reformatting a
 file or adding a comment does not report phantom findings. That property is
 tested — a diff that cries wolf is a diff the team switches off.
@@ -274,10 +289,15 @@ Read these before you rely on a clean scan. They are in the report too, and in
    the files you scanned is invisible to Bastion. If you scan one directory of a
    repository, bindings defined elsewhere do not exist as far as it is concerned.
 2. **Admission enforcement is assumed absent unless it is in the input.** Bastion
-   detects `pod-security.kubernetes.io/enforce` labels and the presence of
-   Kyverno/Gatekeeper resources. It cannot see a webhook that is deployed but not
-   in these files. Rule E2's MEDIUM confidence exists for exactly this reason and
-   the assumption is printed in every report.
+   parses `pod-security.kubernetes.io/enforce` labels, Kyverno policies (mode and
+   target) and Gatekeeper Constraints, and silences E2 only for a policy it can
+   *prove* blocks a privileged pod — an enforcing pod-security policy, not an
+   audit-mode or unrelated one. It still cannot see a webhook deployed outside the
+   scanned files, does not parse Kyverno namespace selectors, and does not
+   evaluate CEL `ValidatingAdmissionPolicy`; those are the false-negative-safe
+   direction (E2 keeps firing). Rule E2's MEDIUM confidence exists for exactly
+   this reason, the assumption is printed in every report, and the scope limits
+   are logged in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 3. **Aggregated ClusterRoles are resolved only from the provided manifests.** In
    a real cluster the aggregation controller sees ClusterRoles Bastion does not.
 4. **Paths are permission-derived possibility, not observed activity.** Bastion
@@ -324,7 +344,7 @@ one at a time. Bastion found 47 escalation paths on the same input, including
 [`docs/COMPARISON.md`](docs/COMPARISON.md).
 
 <p align="center">
-  <img src="content/assets/three-facts.svg" alt="9 real Helm charts scanned. 0 RBAC findings from a popular linter. 47 escalation paths found by Bastion." width="90%">
+  <img src="docs/images/three-facts.svg" alt="9 real Helm charts scanned. 0 RBAC findings from a popular linter. 47 escalation paths found by Bastion." width="90%">
 </p>
 
 ---
@@ -447,6 +467,7 @@ project on an unverified finding.
 | [`docs/CI_RECIPES.md`](docs/CI_RECIPES.md) | Gate recipes for GitHub, GitLab, Jenkins, pre-commit |
 | [`docs/CALIBRATION.md`](docs/CALIBRATION.md) | Results of calibrating against 9 real public Helm charts |
 | [`docs/COMPARISON.md`](docs/COMPARISON.md) | Reproducible head-to-head vs kube-score and checkov |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | Honest ledger of remaining gaps, model approximations, and deliberate boundaries |
 | [`CHANGELOG.md`](docs/CHANGELOG.md) | Release history, including known gaps |
 | [`docs/samples/`](docs/samples/) | Real JSON, HTML and SARIF output you can open |
 | [`CONTRIBUTING.md`](docs/CONTRIBUTING.md) | Adding a rule, adding a kind, the inert-fixture law |

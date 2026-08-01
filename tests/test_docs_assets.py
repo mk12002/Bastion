@@ -30,6 +30,8 @@ EXPECTED_IMAGES = {
     "summary-hardened.svg",
     "terminal-paths.svg",
     "terminal-diff.svg",
+    "linter-vs-graph.svg",
+    "three-facts.svg",
 }
 
 EXPECTED_SAMPLES = {
@@ -106,16 +108,8 @@ def _boxes_overlap(a, b) -> bool:
     return x > 1.5 and y > 1.5  # a shared area of a couple of px in both axes
 
 
-#: Blog/social hero images live in content/assets and share the same generator
-#: helpers, so they get the same geometry guarantee.
-CONTENT_ASSETS = REPO / "content" / "assets"
-
-
 def _all_svgs() -> list[Path]:
-    svgs = [IMAGES / name for name in sorted(EXPECTED_IMAGES)]
-    if CONTENT_ASSETS.is_dir():
-        svgs += sorted(CONTENT_ASSETS.glob("*.svg"))
-    return svgs
+    return [IMAGES / name for name in sorted(EXPECTED_IMAGES)]
 
 
 @pytest.mark.parametrize("svg_path", _all_svgs(), ids=lambda p: p.name)

@@ -6,6 +6,56 @@ All notable changes to Bastion are recorded here. The format follows
 
 ## [Unreleased]
 
+### Admission detection now parses policy rules, not just presence
+
+The largest correctness fix since 0.1.0. Rule E2 (pod creation → node breach)
+used to be silenced by the mere *presence* of any Kyverno or Gatekeeper resource
+— including one in audit mode, or one that constrained something unrelated like
+required labels. That is a false negative: it hid a real node-breach path behind
+a policy that would never stop it. Admission detection now parses each policy's
+**mode** and **target**, so E2 is silenced only by a policy Bastion can prove
+blocks a privileged pod:
+
+- a Kyverno `(Cluster)Policy` in `Enforce` mode (top-level or per-rule
+  `failureAction`) with a validate rule that references pod security;
+- a Gatekeeper Constraint (detected by the `constraints.gatekeeper.sh` API
+  group) in `deny` mode whose kind or parameters target pod security;
+- a `pod-security.kubernetes.io/enforce` namespace label at baseline/restricted.
+
+Audit-mode policies, unrelated policies, external webhooks and deprecated PSPs
+are recorded but no longer silence E2. The change is **monotonic** — E2 can only
+fire *more*, never less. 20 new tests in `tests/test_admission.py`; scope and
+VAP limitations are recorded in `docs/ROADMAP.md`.
+
+### Property-based tests for the RBAC matcher
+
+`tests/test_rbac_matcher_properties.py` checks the matcher's invariants across
+thousands of generated inputs (Hypothesis), most importantly the cluster-scope
+chokepoint: no namespaced binding, however permissive the ClusterRole it names,
+ever grants a cluster-scoped resource. A matching bug does not miss a finding —
+it invents an escalation path — so this is the function most worth fuzzing.
+
+### Packaging and distribution
+
+- Published as **`bastion-k8s`** on PyPI; install name reconciled everywhere.
+- **`Dockerfile`** — a minimal, non-root, offline scanner image.
+- **`action.yml`** — a reusable GitHub Action wrapping the diff/scan gate.
+- **`.pre-commit-config.yaml`** — local lint/type/gate hooks, including Bastion
+  gating its own escalation fixture.
+- **`.github/workflows/release.yml`** — tag → build → offline-verify → publish
+  via PyPI Trusted Publishing (no long-lived token).
+- **`docs/ROADMAP.md`** — a complete, honest ledger of remaining gaps,
+  approximations, and deliberate boundaries.
+- Placeholder repository URLs corrected to `mk12002/Bastion`; the two README
+  hero diagrams moved into `docs/images/` (one generator, one drift guard).
+
+### Correctness notes made explicit
+
+The false-positive notes for E4, E6 and E7 now state their approximations
+outright: E4's token-takeover angle is weaker on clusters ≥1.24 (projected
+tokens are not stored in a readable Secret); E6/E7 use the `escalate` verb as a
+*heuristic*, not the computed permission delta the API server evaluates.
+
 ### Calibrated against real charts
 
 Ran Bastion over 9 real public Helm charts (368 rendered manifests:
@@ -148,5 +198,5 @@ First release. Everything below is new.
   justification names both preconditions, rather than modelled as hyperedges.
 - Rules are Python, not a user-editable policy language.
 
-[Unreleased]: https://github.com/bastion-sec/bastion/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/bastion-sec/bastion/releases/tag/v0.1.0
+[Unreleased]: https://github.com/mk12002/Bastion/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/mk12002/Bastion/releases/tag/v0.1.0

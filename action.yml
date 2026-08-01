@@ -1,0 +1,64 @@
+name: "Bastion RBAC attack-path gate"
+description: >-
+  Fail a pull request that introduces a new privilege-escalation path to
+  cluster-admin, the node, or cluster secrets. Offline and deterministic:
+  Bastion reads manifests only, never a live cluster.
+author: "Bastion contributors"
+branding:
+  icon: "shield"
+  color: "blue"
+
+inputs:
+  path:
+    description: "Manifest directory to analyze (the candidate / PR state)."
+    required: false
+    default: "."
+  base:
+    description: >-
+      Baseline to diff against. If set, Bastion runs `diff <base> <path>` and
+      fails only on NEWLY introduced paths/findings. If empty, it runs a full
+      `scan <path>` and fails on the `fail-on` threshold.
+    required: false
+    default: ""
+  fail-on:
+    description: "Full-scan gate: fail if any finding is at or above this priority (P0..P3)."
+    required: false
+    default: "P0"
+  fail-on-new-path:
+    description: "Diff gate: fail if the change introduces any new path to a critical terminal."
+    required: false
+    default: "true"
+  version:
+    description: "Version of bastion-k8s to install from PyPI (e.g. 0.1.0). Empty = latest."
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+      with:
+        python-version: "3.12"
+
+    - name: Install Bastion
+      shell: bash
+      run: |
+        if [ -n "${{ inputs.version }}" ]; then
+          pip install "bastion-k8s==${{ inputs.version }}"
+        else
+          pip install bastion-k8s
+        fi
+
+    - name: Run the gate
+      shell: bash
+      run: |
+        if [ -n "${{ inputs.base }}" ]; then
+          args=(diff "${{ inputs.base }}" "${{ inputs.path }}")
+          [ "${{ inputs.fail-on-new-path }}" = "true" ] && args+=(--fail-on-new-path)
+          echo "bastion ${args[*]}"
+          bastion "${args[@]}"
+        else
+          echo "bastion scan ${{ inputs.path }} --fail-on ${{ inputs.fail-on }}"
+          bastion scan "${{ inputs.path }}" --format sarif --out ./bastion-report --fail-on "${{ inputs.fail-on }}"
+        fi

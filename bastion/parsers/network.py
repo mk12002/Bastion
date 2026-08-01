@@ -14,30 +14,67 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from bastion.core.models import Evidence
 from bastion.parsers.loader import LoadedDocument, deep_get, line_of
 from bastion.parsers.workloads import WorkloadDef
-
-#: Kinds that, if present, mean *something* in the input enforces pod security.
-ADMISSION_POLICY_KINDS = frozenset(
-    {
-        "ClusterPolicy",  # Kyverno
-        "Policy",  # Kyverno (namespaced)
-        "K8sPSPPrivilegedContainer",  # Gatekeeper constraint
-        "ConstraintTemplate",  # Gatekeeper
-        "PodSecurityPolicy",  # removed in 1.25, still found in older exports
-        "ValidatingAdmissionPolicy",
-        "ValidatingAdmissionPolicyBinding",
-        "ValidatingWebhookConfiguration",
-    }
-)
 
 #: Namespace label that switches on built-in PodSecurity admission.
 POD_SECURITY_ENFORCE_LABEL = "pod-security.kubernetes.io/enforce"
 
 #: Enforce levels that actually block privileged pods.
 RESTRICTIVE_LEVELS = frozenset({"baseline", "restricted"})
+
+#: Kyverno stores its policies as these kinds under a ``kyverno.io`` API group.
+#: The kind "Policy" is generic, so the group is checked too.
+KYVERNO_KINDS = frozenset({"ClusterPolicy", "Policy"})
+
+#: Gatekeeper Constraint *instances* live under this API group; the concrete
+#: kind (K8sPSPPrivilegedContainer, ...) is user-defined by the constraint
+#: template, so the group is the reliable signal, not an enumerated kind list.
+GATEKEEPER_CONSTRAINT_GROUP = "constraints.gatekeeper.sh"
+
+#: Admission-related kinds Bastion can see but cannot *prove* enforce pod
+#: security from the manifest alone: an external webhook whose logic it cannot
+#: read, a CEL policy needing a separate Deny binding, a deprecated PSP whose
+#: effect depends on the admission plugin and RBAC, or a Gatekeeper template
+#: with no bound constraint. Recorded for the report, but they never silence E2.
+ADMISSION_PRESENT_KINDS = frozenset(
+    {
+        "PodSecurityPolicy",
+        "ValidatingAdmissionPolicy",
+        "ValidatingAdmissionPolicyBinding",
+        "ValidatingWebhookConfiguration",
+        "ConstraintTemplate",
+    }
+)
+
+#: Tokens whose presence in a policy rule means it constrains *pod security*
+#: (privilege, host namespaces, host paths, capabilities) rather than something
+#: unrelated like resource limits or required labels. Matched case-folded with
+#: separators removed, so "hostPID", "host_pid" and "hostpid" all hit.
+POD_SECURITY_TOKENS = frozenset(
+    {
+        "privileged",
+        "allowprivilegeescalation",
+        "hostpid",
+        "hostipc",
+        "hostnetwork",
+        "hostpath",
+        "hostprocess",
+        "hostports",
+        "capabilities",
+        "procmount",
+        "sysctls",
+        "seccompprofile",
+        "apparmor",
+        "runasnonroot",
+        "readonlyrootfilesystem",
+        "securitycontext",
+        "podsecurity",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -196,25 +233,81 @@ def policy_coverage(
 
 
 @dataclass(frozen=True)
+class AdmissionPolicy:
+    """One admission-policy resource, reduced to the three facts E2 needs.
+
+    ``enforcing`` — the policy is in a *blocking* mode (Kyverno ``Enforce``,
+    Gatekeeper ``deny``), not audit/warn/dryrun. ``pod_security`` — it actually
+    constrains privilege / host access, not something unrelated. ``namespaces``
+    — the namespaces it covers (empty means cluster-wide). A policy silences E2
+    for a namespace only when it is enforcing *and* pod-security *and* covers it.
+    """
+
+    kind: str
+    name: str
+    enforcing: bool
+    pod_security: bool
+    namespaces: frozenset[str]
+    mode: str
+
+    @property
+    def silences_e2(self) -> bool:
+        return self.enforcing and self.pod_security
+
+    def covers(self, namespace: str | None) -> bool:
+        if not self.namespaces:
+            return True  # cluster-wide
+        if namespace is None:
+            return False
+        return namespace in self.namespaces
+
+
+@dataclass(frozen=True)
 class AdmissionEnforcement:
-    """What, if anything, in the input would stop a privileged pod."""
+    """What, if anything, in the scanned input would stop a privileged pod.
+
+    Bastion cannot see a cluster's real admission chain, so it is deliberately
+    conservative: an audit-mode policy, an unrelated policy, or one whose logic
+    it cannot read (an external webhook, a deprecated PSP) does *not* count as
+    enforcement, and E2 keeps firing. Only a policy Bastion can prove blocks a
+    privileged pod silences the rule.
+    """
 
     enforcing_namespaces: frozenset[str] = frozenset()
-    policy_kinds: tuple[str, ...] = ()
+    policies: tuple[AdmissionPolicy, ...] = ()
+
+    @property
+    def policy_kinds(self) -> tuple[str, ...]:
+        return tuple(sorted({p.kind for p in self.policies}))
 
     @property
     def any_enforcement(self) -> bool:
-        return bool(self.enforcing_namespaces or self.policy_kinds)
+        return bool(
+            self.enforcing_namespaces or any(p.silences_e2 for p in self.policies)
+        )
 
     def enforces(self, namespace: str | None) -> bool:
-        if self.policy_kinds:
+        """True only when pod security is *provably* enforced for this namespace."""
+        if namespace is not None and namespace in self.enforcing_namespaces:
             return True
-        if namespace is None:
-            return False
-        return namespace in self.enforcing_namespaces
+        return any(p.silences_e2 and p.covers(namespace) for p in self.policies)
+
+    def absence_note(self, namespaces: Sequence[str]) -> str:
+        """Why pod security is not enforced for these specific namespaces."""
+        named = ", ".join(sorted({n for n in namespaces if n})[:5])
+        if self.policies or self.enforcing_namespaces:
+            detail = "no enforcing pod-security policy in the scanned input covers"
+            return f"{detail} namespace(s) {named}" if named else detail.replace(" covers", " was found")
+        return "no admission enforcement was found in the scanned manifests"
 
     def describe(self) -> str:
         if not self.any_enforcement:
+            if self.policies:
+                return (
+                    "admission policy resources are present but none is a pod-security "
+                    "policy in enforce mode (audit/warn or unrelated), so none blocks a "
+                    "privileged pod"
+                )
             return "no admission enforcement was found in the scanned manifests"
         parts = []
         if self.enforcing_namespaces:
@@ -222,30 +315,146 @@ class AdmissionEnforcement:
                 "PodSecurity enforce labels on namespace(s) "
                 + ", ".join(sorted(self.enforcing_namespaces))
             )
-        if self.policy_kinds:
-            parts.append("admission policy resources: " + ", ".join(self.policy_kinds))
+        blocking = sorted({p.kind for p in self.policies if p.silences_e2})
+        if blocking:
+            parts.append("enforcing pod-security policies: " + ", ".join(blocking))
         return "; ".join(parts)
 
 
-def detect_admission_enforcement(documents: Sequence[LoadedDocument]) -> AdmissionEnforcement:
-    """Find PodSecurity labels and admission-policy resources in the input.
+def _norm(text: str) -> str:
+    """Case-fold and drop separators so token matching is spelling-agnostic."""
+    return "".join(ch for ch in text.lower() if ch.isalnum())
 
-    Bastion cannot see a cluster's real admission chain, so absence of evidence
-    here is reported as an *assumption*, never as a fact.
+
+def _pod_security_blob(nodes: Sequence[Any]) -> str:
+    """Every string anywhere in ``nodes``, normalised and ``|``-separated.
+
+    Each original string becomes one ``|``-bounded token, so a match can never
+    span two unrelated strings. Iterative and step/depth-bounded, so a hostile
+    policy cannot exhaust the stack or hang the scan.
+    """
+    out: list[str] = []
+    stack: list[tuple[Any, int]] = [(n, 0) for n in nodes]
+    steps = 0
+    while stack and steps < 100_000:
+        node, depth = stack.pop()
+        steps += 1
+        if depth > 60:
+            continue
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if isinstance(key, str):
+                    out.append(_norm(key))
+                stack.append((value, depth + 1))
+        elif isinstance(node, (list, tuple)):
+            for item in node:
+                stack.append((item, depth + 1))
+        elif isinstance(node, str):
+            out.append(_norm(node))
+    return "|".join(t for t in out if t)
+
+
+def _has_pod_security(blob: str) -> bool:
+    return any(token in blob for token in POD_SECURITY_TOKENS)
+
+
+def _is_enforce(value: Any) -> bool:
+    return isinstance(value, str) and value.strip().lower() == "enforce"
+
+
+def _parse_kyverno(doc: LoadedDocument, spec: dict) -> AdmissionPolicy:
+    """A Kyverno (Cluster)Policy blocks only in ``Enforce`` mode with a validate
+    rule that references pod security. Default mode is Audit, so an unspecified
+    action does not silence E2."""
+    rules = spec.get("rules")
+    rules = rules if isinstance(rules, list) else []
+    enforcing = _is_enforce(spec.get("validationFailureAction"))  # deprecated top-level
+    validate_nodes: list[Any] = []
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        validate = rule.get("validate")
+        if isinstance(validate, dict):
+            validate_nodes.append(validate)
+            if _is_enforce(validate.get("failureAction")):  # Kyverno 1.10+ per-rule
+                enforcing = True
+        if _is_enforce(rule.get("failureAction")):
+            enforcing = True
+    # Only a validate rule blocks admission; mutate/generate-only never does.
+    enforcing = enforcing and bool(validate_nodes)
+    pod_security = _has_pod_security(_pod_security_blob(validate_nodes))
+    if doc.kind == "Policy":
+        namespaces = frozenset({doc.namespace or "default"})
+    else:
+        namespaces = frozenset()  # ClusterPolicy: cluster-wide (scope note in ROADMAP)
+    return AdmissionPolicy(
+        doc.kind, doc.name, enforcing, pod_security, namespaces,
+        "enforce" if enforcing else "audit/warn (or unspecified)",
+    )
+
+
+def _parse_gatekeeper(doc: LoadedDocument, spec: dict) -> AdmissionPolicy:
+    """A Gatekeeper Constraint denies by default; ``dryrun``/``warn`` do not.
+    Pod-security relevance comes from the constraint kind (K8sPSP...) or its
+    parameters."""
+    action = spec.get("enforcementAction")
+    enforcing = not isinstance(action, str) or action.strip().lower() == "deny"
+    norm_kind = _norm(doc.kind)
+    pod_security = (
+        "psp" in norm_kind
+        or "podsecurity" in norm_kind
+        or _has_pod_security(norm_kind)
+        or _has_pod_security(_pod_security_blob([spec]))
+    )
+    match = spec.get("match")
+    ns = match.get("namespaces") if isinstance(match, dict) else None
+    namespaces = (
+        frozenset(str(n) for n in ns) if isinstance(ns, list) and ns else frozenset()
+    )
+    mode = f"enforcementAction={action}" if isinstance(action, str) else "deny (default)"
+    return AdmissionPolicy(doc.kind, doc.name, enforcing, pod_security, namespaces, mode)
+
+
+def _parse_admission_policy(doc: LoadedDocument) -> AdmissionPolicy | None:
+    body = doc.body if isinstance(doc.body, dict) else {}
+    spec = body.get("spec")
+    spec = spec if isinstance(spec, dict) else {}
+    if doc.kind in KYVERNO_KINDS and "kyverno" in doc.api_version.lower():
+        return _parse_kyverno(doc, spec)
+    if doc.api_version.startswith(GATEKEEPER_CONSTRAINT_GROUP):
+        return _parse_gatekeeper(doc, spec)
+    if doc.kind in ADMISSION_PRESENT_KINDS:
+        return AdmissionPolicy(
+            doc.kind,
+            doc.name,
+            enforcing=False,  # cannot be proven from the manifest alone
+            pod_security=_has_pod_security(_pod_security_blob([body])),
+            namespaces=frozenset(),
+            mode="present; enforcement not provable from manifest",
+        )
+    return None
+
+
+def detect_admission_enforcement(documents: Sequence[LoadedDocument]) -> AdmissionEnforcement:
+    """Find PodSecurity labels and admission policies, parsing each policy's mode
+    and target so only a policy that *provably* blocks a privileged pod counts.
+
+    Bastion cannot see a cluster's real admission chain, so absence of provable
+    enforcement here is reported as an *assumption*, never as a fact.
     """
     enforcing: set[str] = set()
-    kinds: set[str] = set()
+    policies: list[AdmissionPolicy] = []
     for doc in documents:
-        if doc.kind in ADMISSION_POLICY_KINDS:
-            kinds.add(doc.kind)
+        if doc.kind == "Namespace":
+            level = doc.labels.get(POD_SECURITY_ENFORCE_LABEL)
+            if level and level.lower() in RESTRICTIVE_LEVELS:
+                enforcing.add(doc.name)
             continue
-        if doc.kind != "Namespace":
-            continue
-        labels = doc.labels
-        level = labels.get(POD_SECURITY_ENFORCE_LABEL)
-        if level and level.lower() in RESTRICTIVE_LEVELS:
-            enforcing.add(doc.name)
-    return AdmissionEnforcement(frozenset(enforcing), tuple(sorted(kinds)))
+        policy = _parse_admission_policy(doc)
+        if policy is not None:
+            policies.append(policy)
+    policies.sort(key=lambda p: (p.kind, p.name))
+    return AdmissionEnforcement(frozenset(enforcing), tuple(policies))
 
 
 def namespace_labels(documents: Sequence[LoadedDocument]) -> dict[str, dict[str, str]]:

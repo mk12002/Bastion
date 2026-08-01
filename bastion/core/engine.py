@@ -209,7 +209,8 @@ KNOWN_KINDS = frozenset(
         "NetworkPolicy",
     }
     | set(workloads.WORKLOAD_KINDS)
-    | set(network.ADMISSION_POLICY_KINDS)
+    | set(network.KYVERNO_KINDS)
+    | set(network.ADMISSION_PRESENT_KINDS)
 )
 
 

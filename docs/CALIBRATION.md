@@ -43,6 +43,25 @@ in the shipped chart, verifiable at the cited file:line):
 - `kyverno/kyverno-admission-controller` → cluster-admin.
 - `promtail/promtail` → the node (hostPath onto `/var/log`, plus `nodes/proxy`).
 
+### A note on the admission-parsing refinement (post-run)
+
+> **This table reflects the engine as of the 2026-07 run.** After it, admission
+> detection was tightened: E2 (pod-creation → node breach) is now silenced only
+> by an admission policy Bastion can *prove* blocks a privileged pod — a Kyverno
+> policy in `Enforce` mode targeting pod security, a Gatekeeper Constraint in
+> `deny` mode, or a `pod-security.kubernetes.io/enforce` namespace label. An
+> audit-mode policy, or one that constrains something unrelated (required labels,
+> resource limits), no longer counts.
+>
+> This change is **monotonic**: a policy that genuinely enforced pod security
+> silenced E2 before and still does, while audit-mode/unrelated policies that
+> used to silence it no longer do. So on the next run, E2 counts can only **rise
+> or stay equal**, never fall — the direction that surfaces real node-breach
+> paths rather than hiding them. Of the nine charts, only `kyverno` ships policy
+> resources at all; the numbers above will be refreshed when the corpus is
+> re-rendered (`helm template`, which needs network + helm, is outside the
+> offline scan environment). Regression-tested in `tests/test_admission.py`.
+
 ### Honest reading of these numbers
 
 - **Paths on real charts are short — mostly 1–2 hops, not the 4-hop chain in the
@@ -93,10 +112,6 @@ Run on the same charts — see [`COMPARISON.md`](COMPARISON.md) for the full
 method and numbers. In one line: **kube-score produced 408 findings across the
 nine charts and not one was about RBAC or an escalation path**, because it lints
 pods one at a time. Bastion found 47 escalation paths on the same input.
-
----
-
-## Procedure (to reproduce or extend)
 
 ---
 

@@ -133,8 +133,12 @@ ESCALATION_RULES: tuple[RuleSpec, ...] = (
         Confidence.HIGH,
         "Narrow the rule with resourceNames to the specific Secrets the workload needs, or "
         "move the credential to a projected token or an external secret store.",
-        "resourceNames genuinely narrows the scope and Bastion honours it. A cluster-wide "
-        "list on secrets is never narrow.",
+        "resourceNames genuinely narrows the scope and Bastion honours it; a cluster-wide "
+        "list on secrets is never narrow. One nuance on the token-takeover angle: since "
+        "Kubernetes 1.24 a ServiceAccount no longer gets an auto-generated long-lived token "
+        "Secret, so reading Secrets does not by itself yield a usable SA token unless a legacy "
+        "token Secret was created explicitly. The read still exposes every credential actually "
+        "stored in a matched Secret, which is why the finding stands.",
     ),
     _spec(
         "E5",
@@ -163,7 +167,10 @@ ESCALATION_RULES: tuple[RuleSpec, ...] = (
         "Operators that legitimately manage RBAC will trip this. Note that Kubernetes' "
         "privilege-escalation prevention blocks granting permissions the subject does not "
         "already hold unless it also has the escalate verb - Bastion states this caveat in "
-        "the edge justification and lowers confidence when escalate is absent.",
+        "the edge justification and lowers confidence when escalate is absent. This is a "
+        "heuristic, not the real check: Bastion does not compute the permission *delta* the "
+        "API server evaluates (subject's current permissions vs. the role being bound), so it "
+        "cannot prove the binding would be accepted. It flags the risk and defers the verdict.",
     ),
     _spec(
         "E7",
@@ -177,7 +184,8 @@ ESCALATION_RULES: tuple[RuleSpec, ...] = (
         "a reviewed GitOps pipeline instead.",
         "Same operator caveat as E6, and the same privilege-escalation-prevention caveat: "
         "without the escalate verb the API server refuses writes that grant permissions the "
-        "subject lacks.",
+        "subject lacks. As with E6 this is a heuristic on the escalate verb, not a computed "
+        "permission delta, so it flags the risk rather than asserting the write would succeed.",
     ),
     _spec(
         "E8",
