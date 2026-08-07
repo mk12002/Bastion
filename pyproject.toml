@@ -43,13 +43,14 @@ dev = [
 Homepage = "https://github.com/mk12002/Bastion"
 Repository = "https://github.com/mk12002/Bastion"
 Documentation = "https://github.com/mk12002/Bastion/blob/main/README.md"
-Changelog = "https://github.com/mk12002/Bastion/blob/main/docs/CHANGELOG.md"
+Changelog = "https://github.com/mk12002/Bastion/blob/main/CHANGELOG.md"
 Issues = "https://github.com/mk12002/Bastion/issues"
 
 [project.scripts]
 bastion = "bastion.cli:main"
 
 [tool.setuptools.packages.find]
+where = ["src"]
 include = ["bastion*"]
 
 [tool.setuptools.package-data]

@@ -18,6 +18,9 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+# src/ layout: the package lives under src/. Add both so the script runs from a
+# source checkout without an editable install, and still works with one.
+sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO))
 
 from bastion.core import diff, engine  # noqa: E402

@@ -1,0 +1,33 @@
+name: Feature request
+description: A new rule, a new resource kind, or a capability.
+title: "[feat]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before filing, please skim [docs/ROADMAP.md](../../blob/main/docs/ROADMAP.md):
+        some requests are already planned, and a few (a live-cluster mode,
+        git-native diff) are **deliberate boundaries** with a documented rationale.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: The escalation, blind spot, or workflow gap you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: If it's a new rule, describe the (verb, resource) shape and why it escalates. If it's output, sketch it.
+    validations:
+      required: true
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Fits Bastion's constraints
+      description: Bastion is offline, deterministic, and never executes input.
+      options:
+        - label: This can work from files alone, with no cluster or network access
+        - label: This does not require executing or shelling out to anything

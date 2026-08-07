@@ -176,7 +176,7 @@ bastion:
 
 ## pre-commit
 
-The repository ships a ready-to-use [`.pre-commit-config.yaml`](../.pre-commit-config.yaml)
+The repository ships a ready-to-use [`.pre-commit-config.yaml`](https://github.com/mk12002/Bastion/blob/main/.pre-commit-config.yaml)
 that runs ruff, mypy, and a Bastion gate on its own escalation fixture. For your
 own repository, the minimal hook is:
 

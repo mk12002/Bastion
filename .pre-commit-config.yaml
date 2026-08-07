@@ -29,7 +29,7 @@ repos:
     rev: v1.11.2
     hooks:
       - id: mypy
-        files: ^bastion/
+        files: ^src/bastion/
         additional_dependencies: ["ruamel.yaml>=0.17.32"]
 
   # Bastion gating itself. Uses the locally installed package (pip install -e .),

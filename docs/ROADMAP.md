@@ -17,7 +17,7 @@ review-time, files-only, explainable analyzer, and nothing here changes that.
 ## Recently closed
 
 Kept short, so the ledger stays about what remains. See
-[CHANGELOG.md](CHANGELOG.md) for detail.
+[CHANGELOG.md](https://github.com/mk12002/Bastion/blob/main/CHANGELOG.md) for detail.
 
 - **Admission detection now parses policy mode, target, and scope.** Rule E2 is
   silenced only by an admission policy Bastion can *prove* blocks a privileged

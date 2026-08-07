@@ -1,0 +1,61 @@
+name: Bug report
+description: A wrong finding, a crash, or unexpected output.
+title: "[bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for filing a bug. **Do not report a security vulnerability here** —
+        follow the private process in [SECURITY.md](../../blob/main/SECURITY.md).
+
+        Bastion is offline and deterministic, so a minimal manifest that
+        reproduces the issue almost always pins it exactly.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of bug?
+      options:
+        - Wrong finding (false positive — a path/finding that is not real)
+        - Missing finding (false negative — a real path Bastion did not report)
+        - Crash or hang
+        - Wrong or malformed output (JSON/HTML/SARIF)
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal manifest to reproduce
+      description: The smallest YAML that shows the problem. Redact anything sensitive; Bastion never needs real secrets.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command you ran
+      placeholder: bastion scan ./manifests --format json
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected vs. what happened
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Bastion version
+      placeholder: "bastion version  →  0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python version and OS
+      placeholder: "3.12 on Ubuntu 24.04"
+    validations:
+      required: true

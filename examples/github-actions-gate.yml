@@ -1,0 +1,35 @@
+# A ready-to-use GitHub Actions job that blocks a pull request which introduces
+# a new privilege-escalation path. Copy it into .github/workflows/ in your repo.
+#
+# It renders any Helm charts first (Bastion refuses unresolved templates), then
+# diffs the pull request against the base branch and fails only on NEW paths —
+# so an existing backlog does not block every merge.
+name: rbac-gate
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  escalation-paths:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0            # the base branch must be reachable
+
+      # Option A — the reusable Action (installs Bastion and runs the gate):
+      - name: Fetch the base branch
+        run: git worktree add /tmp/base "origin/${GITHUB_BASE_REF}"
+      - uses: mk12002/Bastion@v0.1.0
+        with:
+          base: /tmp/base
+          fail-on-new-path: "true"
+
+      # Option B — plain pip, if you prefer to see every step:
+      # - uses: actions/setup-python@v5
+      #   with: { python-version: "3.12" }
+      # - run: pip install bastion-k8s
+      # - run: |
+      #     git worktree add /tmp/base "origin/${GITHUB_BASE_REF}"
+      #     bastion diff /tmp/base . --fail-on-new-path

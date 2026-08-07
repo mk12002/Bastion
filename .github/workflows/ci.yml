@@ -42,7 +42,7 @@ jobs:
         run: ruff format --check . || true  # advisory until the tree is fully formatted
 
       - name: Type check
-        run: mypy bastion
+        run: mypy src/bastion
 
       - name: Test
         run: pytest --cov=bastion --cov-report=term-missing --cov-report=xml

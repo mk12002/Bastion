@@ -25,7 +25,7 @@ from collections import Counter
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(REPO / "src"))  # src/ layout
 
 from bastion.core import engine  # noqa: E402
 from bastion.rules import catalog  # noqa: E402

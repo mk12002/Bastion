@@ -6,6 +6,23 @@ All notable changes to Bastion are recorded here. The format follows
 
 ## [Unreleased]
 
+### Packaged as a product (src/ layout, examples, docs site, community files)
+
+- **src/ layout.** The package moved to `src/bastion/` — the modern packaging
+  default that prevents tests from importing the un-installed source tree. All
+  590+ tests, the wheel build, mypy, and coverage verified under the new layout.
+- **`examples/`** — a self-contained vulnerable manifest set and its hardened
+  counterpart, plus runnable `python_api.py`, `find_paths.py`, and `diff_gate.py`,
+  a CI snippet, and a README. Kept honest by `tests/test_examples.py`.
+- **Documentation site.** `mkdocs.yml` (MkDocs Material) builds the curated docs
+  into a site, published to GitHub Pages by a new `docs` workflow.
+- **Community-health files** at the repository root: `CONTRIBUTING.md` and
+  `CHANGELOG.md` moved up from `docs/`, a new `CODE_OF_CONDUCT.md` (Contributor
+  Covenant 2.1), and `requirements.txt`.
+- **GitHub polish.** Issue templates (bug/feature) with a security-report
+  redirect, a pull-request checklist template, `dependabot.yml` (weekly pip +
+  actions), and a `codeql.yml` static-analysis workflow.
+
 ### Remediation synthesis
 
 Every escalation finding now carries a labelled least-privilege **suggestion**,

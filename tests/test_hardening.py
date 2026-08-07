@@ -334,7 +334,11 @@ def test_package_imports_nothing_that_opens_a_socket():
     import pathlib
 
     banned = {"socket", "http", "urllib", "requests", "httpx", "subprocess", "kubernetes"}
-    pkg = pathlib.Path(__file__).resolve().parent.parent / "bastion"
+    import bastion
+
+    # Derive the package directory from the import, so this holds under any
+    # layout (src/ or flat) and against whatever is actually installed.
+    pkg = pathlib.Path(bastion.__file__).resolve().parent
     offenders = []
     for module in pkg.rglob("*.py"):
         tree = ast.parse(module.read_text(encoding="utf-8"))

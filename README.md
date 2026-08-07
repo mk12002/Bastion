@@ -55,9 +55,12 @@ From source:
 
 ```bash
 git clone https://github.com/mk12002/Bastion
-cd bastion
+cd Bastion
 pip install -e ".[dev]"
 ```
+
+Runnable examples (a vulnerable manifest set, the Python API, the diff gate) are
+in [`examples/`](examples/).
 
 With Docker (offline, non-root; mount your manifests read-only):
 
@@ -411,7 +414,7 @@ Determinism is tested across all three formats, including path ordering.
 
 ## Contributing
 
-[`CONTRIBUTING.md`](docs/CONTRIBUTING.md) covers adding an escalation rule, adding a
+[`CONTRIBUTING.md`](CONTRIBUTING.md) covers adding an escalation rule, adding a
 parser kind, and the **inert-fixture law** — fixtures are genuinely
 misconfigured *declarative manifests*, never exploit tooling, enforced by
 [`tests/test_inertness.py`](tests/test_inertness.py) on every commit.
@@ -469,9 +472,14 @@ project on an unverified finding.
 | [`docs/CALIBRATION.md`](docs/CALIBRATION.md) | Results of calibrating against 9 real public Helm charts |
 | [`docs/COMPARISON.md`](docs/COMPARISON.md) | Reproducible head-to-head vs kube-score and checkov |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Honest ledger of remaining gaps, model approximations, and deliberate boundaries |
-| [`CHANGELOG.md`](docs/CHANGELOG.md) | Release history, including known gaps |
+| [`CHANGELOG.md`](CHANGELOG.md) | Release history, including known gaps |
 | [`docs/samples/`](docs/samples/) | Real JSON, HTML and SARIF output you can open |
-| [`CONTRIBUTING.md`](docs/CONTRIBUTING.md) | Adding a rule, adding a kind, the inert-fixture law |
+| [`examples/`](examples/) | Copy-paste-runnable manifests, Python API, and CI snippets |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Adding a rule, adding a kind, the inert-fixture law |
+| [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Contributor Covenant |
+
+A rendered documentation site (MkDocs Material) is configured in
+[`mkdocs.yml`](mkdocs.yml) and publishes to GitHub Pages via the `docs` workflow.
 
 ## License
 

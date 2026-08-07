@@ -1,0 +1,9 @@
+# Runtime dependencies for Bastion.
+#
+# pyproject.toml is the source of truth for packaging; this file exists for the
+# `pip install -r requirements.txt` workflow and for tooling that expects it.
+#
+#   Runtime only:   pip install -r requirements.txt
+#   Development:    pip install -e ".[dev]"   (adds pytest, ruff, mypy, hypothesis, …)
+
+ruamel.yaml>=0.17.32

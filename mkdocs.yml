@@ -1,0 +1,62 @@
+site_name: Bastion
+site_description: Kubernetes RBAC and pod-security attack-path analyzer — offline, deterministic, explainable.
+site_url: https://mk12002.github.io/Bastion/
+repo_url: https://github.com/mk12002/Bastion
+repo_name: mk12002/Bastion
+copyright: Apache-2.0
+
+docs_dir: docs
+
+# Internal planning specs live in docs/ for the repo but are not user docs.
+exclude_docs: |
+  BASTION_BUILD_SPEC.md
+  BASTION_EXECUTION_PLAN.md
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+    - toc.integrate
+
+markdown_extensions:
+  - admonition
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - tables
+
+nav:
+  - Home: index.md
+  - Vision & non-goals: VISION.md
+  - Prior art: PRIOR_ART.md
+  - Threat model: THREAT_MODEL.md
+  - CI recipes: CI_RECIPES.md
+  - Calibration: CALIBRATION.md
+  - Comparison: COMPARISON.md
+  - Roadmap: ROADMAP.md
+
+# External links (repo files outside docs/) are expected; don't fail the build.
+# Broken links *inside* docs/ still warn, which is what we want to catch.
+validation:
+  links:
+    absolute_links: ignore
+    unrecognized_links: ignore
