@@ -414,7 +414,7 @@ jobs:
         with: { python-version: "${{ matrix.python }}" }
       - run: pip install -e ".[dev]"
       - run: ruff check .
-      - run: mypy bastion
+      - run: mypy src/bastion
       - run: pytest --cov=bastion --cov-report=term-missing
       # dogfood: the escalation fixture must trip the gate
       - run: bastion scan tests/fixtures/escalation --fail-on P0 || test $? -eq 1

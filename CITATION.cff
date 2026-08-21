@@ -9,7 +9,10 @@ abstract: >-
   evidence for every step.
 type: software
 authors:
-  - name: "Bastion contributors"
+  # Replace with your preferred citation name; add `orcid:` if you have one.
+  - family-names: "Kumar"
+    given-names: "Mohit"
+    # orcid: "https://orcid.org/0000-0000-0000-0000"
 repository-code: "https://github.com/mk12002/Bastion"
 url: "https://github.com/mk12002/Bastion"
 license: Apache-2.0

@@ -21,7 +21,7 @@ from bastion.rules import catalog
 
 SARIF_VERSION = "2.1.0"
 SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
-INFORMATION_URI = "https://github.com/bastion-sec/bastion"
+INFORMATION_URI = "https://github.com/mk12002/Bastion"
 
 #: SARIF has three useful levels; Bastion has five severities.
 _LEVEL_BY_SEVERITY = {

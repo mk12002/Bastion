@@ -41,18 +41,32 @@ markdown_extensions:
   - toc:
       permalink: true
   - pymdownx.highlight
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - tables
 
 nav:
   - Home: index.md
+  - Architecture:
+      - Overview: architecture/overview.md
+      - The graph engine: architecture/graph-engine.md
+      - RBAC scope (the chokepoint): architecture/rbac-scope.md
+      - Rule families: architecture/rules.md
+  - Threat model: THREAT_MODEL.md
+  - Benchmarks:
+      - Evidence: benchmarks/index.md
+      - Calibration: CALIBRATION.md
+      - Comparison: COMPARISON.md
+  - OWASP K8s Top Ten: OWASP_KUBERNETES_MAPPING.md
   - Vision & non-goals: VISION.md
   - Prior art: PRIOR_ART.md
-  - Threat model: THREAT_MODEL.md
   - CI recipes: CI_RECIPES.md
-  - Calibration: CALIBRATION.md
-  - Comparison: COMPARISON.md
+  - Research notes: research-notes/rbac-as-a-graph.md
   - Roadmap: ROADMAP.md
+  - Release notes (v0.1.0): RELEASE_NOTES_v0.1.0.md
 
 # External links (repo files outside docs/) are expected; don't fail the build.
 # Broken links *inside* docs/ still warn, which is what we want to catch.

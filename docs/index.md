@@ -64,3 +64,22 @@ helm template ./chart > /tmp/rendered.yaml && bastion scan /tmp/rendered.yaml
 
 Runnable examples live in the [`examples/`](https://github.com/mk12002/Bastion/tree/main/examples)
 directory of the repository.
+
+## The project ecosystem
+
+Bastion is one focused tool, and the repository is its technical source of truth.
+Everything else — the evidence, the paper, the write-ups — hangs off it.
+
+```mermaid
+flowchart TD
+    T["Bastion<br/>CLI · Python API · SARIF"] --> R["GitHub repository<br/>the source of truth"]
+    R --> D["Docs site<br/>architecture · threat model · OWASP"]
+    R --> B["Benchmarks<br/>9-chart calibration · head-to-head"]
+    R --> Q["Tests<br/>595 passing · property-based"]
+    R --> REL["Releases"]
+    REL --> PY["PyPI<br/>bastion-k8s"]
+    REL --> Z["Zenodo<br/>DOI per release"]
+    R --> P["Research paper<br/>paper/"] --> AX["arXiv<br/>cs.CR / cs.SE"]
+    R --> C["Write-ups"] --> BL["Hashnode · Dev.to · Medium InfoSec"]
+    BL --> SOC["LinkedIn · X · Reddit · HN"]
+```

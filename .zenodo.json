@@ -1,0 +1,29 @@
+{
+  "title": "Bastion: a Kubernetes RBAC and pod-security attack-path analyzer",
+  "description": "Bastion is an offline, deterministic static analyzer that reads Kubernetes manifests and reports which identities can escalate to cluster-admin, the node, or cluster secrets. It models privilege escalation as a graph problem rather than a per-resource checklist, and gives a plain-language justification and file:line evidence for every step of every path. Outputs JSON, self-contained HTML, and SARIF; never contacts a cluster or the network.",
+  "upload_type": "software",
+  "access_right": "open",
+  "license": "Apache-2.0",
+  "creators": [
+    {
+      "name": "Kumar, Mohit"
+    }
+  ],
+  "keywords": [
+    "kubernetes",
+    "rbac",
+    "security",
+    "static-analysis",
+    "privilege-escalation",
+    "attack-path",
+    "cloud-native",
+    "sarif"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/mk12002/Bastion",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    }
+  ]
+}

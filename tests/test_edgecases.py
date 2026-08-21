@@ -351,8 +351,14 @@ BANNED_ATTRIBUTE_CALLS = frozenset({"system", "popen", "spawnl", "spawnv", "exec
 def _bastion_modules():
     import pathlib
 
-    package = pathlib.Path(__file__).resolve().parent.parent / "bastion"
-    return sorted(package.rglob("*.py"))
+    import bastion
+
+    # Derive the package directory from the import, so this holds under any
+    # layout (src/ or flat) and never silently walks a path that no longer exists.
+    package = pathlib.Path(bastion.__file__).resolve().parent
+    modules = sorted(package.rglob("*.py"))
+    assert modules, "no bastion modules found — the guarantee test would check nothing"
+    return modules
 
 
 def test_bastion_imports_nothing_that_can_reach_a_cluster_or_a_socket():

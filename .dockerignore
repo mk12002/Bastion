@@ -1,0 +1,34 @@
+# Keep the Docker build context small and reproducible. The build stage only
+# needs the package source, pyproject, README, and LICENSE to build the wheel.
+.git
+.github
+.gitignore
+.gitattributes
+.pre-commit-config.yaml
+.dockerignore
+
+# Python caches and build outputs
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+coverage.xml
+htmlcov/
+
+# Docs site build, scan outputs, local venvs
+site/
+_site/
+bastion-report/
+.venv/
+venv/
+
+# Not needed to build or run the tool
+bastion_breakdown/
+paper/
+mkdocs.yml

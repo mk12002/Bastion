@@ -8,7 +8,7 @@
           "name": "Bastion",
           "version": "0.1.0",
           "semanticVersion": "0.1.0",
-          "informationUri": "https://github.com/bastion-sec/bastion",
+          "informationUri": "https://github.com/mk12002/Bastion",
           "rules": [
             {
               "id": "E1",

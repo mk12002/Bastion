@@ -193,7 +193,7 @@ pip install -e ".[dev]"
 pytest                                    # the suite
 pytest --cov=bastion --cov-report=term-missing
 ruff check . --fix
-mypy bastion
+mypy src/bastion
 python tools/generate_docs_assets.py      # after changing report rendering
 ```
 

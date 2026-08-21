@@ -422,7 +422,7 @@ misconfigured *declarative manifests*, never exploit tooling, enforced by
 ```bash
 pip install -e ".[dev]"
 pytest                                   # 530+ tests
-ruff check . && mypy bastion
+ruff check . && mypy src/bastion
 python tools/generate_docs_assets.py     # after changing report rendering
 ```
 
@@ -480,6 +480,18 @@ project on an unverified finding.
 
 A rendered documentation site (MkDocs Material) is configured in
 [`mkdocs.yml`](mkdocs.yml) and publishes to GitHub Pages via the `docs` workflow.
+
+## Citing Bastion
+
+Metadata for citation lives in [`CITATION.cff`](CITATION.cff) — GitHub renders a
+**Cite this repository** button from it. Each tagged release is archived on
+Zenodo and issued a DOI; the process (and where the DOI badge goes) is in
+[`RELEASING.md`](RELEASING.md).
+
+```
+Kumar, M. Bastion: a Kubernetes RBAC and pod-security attack-path analyzer.
+https://github.com/mk12002/Bastion
+```
 
 ## License
 
